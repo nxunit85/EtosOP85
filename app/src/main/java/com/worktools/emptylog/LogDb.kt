@@ -22,7 +22,7 @@ data class LogEntry(
  * START is pressed, so it survives the screen turning off, the app being closed,
  * or the phone restarting.
  */
-class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 2) {
+class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -38,8 +38,10 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 2
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 2 adds the norm calculator's per-day numbers. Existing logs are kept.
+        // Version 2 added the norm calculator's per-day numbers, version 3 adds overtime.
+        // Existing logs are always kept.
         if (oldVersion < 2) createDayStats(db)
+        else if (oldVersion < 3) db.execSQL("ALTER TABLE day_stats ADD COLUMN overtime_min INTEGER NOT NULL DEFAULT 0")
     }
 
     private fun createDayStats(db: SQLiteDatabase) {
@@ -47,19 +49,20 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 2
             "CREATE TABLE IF NOT EXISTS day_stats (" +
                 "day TEXT PRIMARY KEY, " +
                 "items INTEGER NOT NULL DEFAULT 0, " +
-                "shift_min INTEGER NOT NULL, " +
-                "break_min INTEGER NOT NULL)"
+                "shift_min INTEGER NOT NULL DEFAULT 0, " +   // unused since v3 (working time is fixed)
+                "break_min INTEGER NOT NULL DEFAULT 0, " +   // unused since v3
+                "overtime_min INTEGER NOT NULL DEFAULT 0)"
         )
     }
 
     fun allDayStats(): Map<String, DayStats> {
         val result = HashMap<String, DayStats>()
         readableDatabase.query(
-            "day_stats", arrayOf("day", "items", "shift_min", "break_min"),
+            "day_stats", arrayOf("day", "items", "overtime_min"),
             null, null, null, null, null
         ).use { c ->
             while (c.moveToNext()) {
-                val s = DayStats(c.getString(0), c.getInt(1), c.getInt(2), c.getInt(3))
+                val s = DayStats(c.getString(0), c.getInt(1), c.getInt(2))
                 result[s.day] = s
             }
         }
@@ -70,8 +73,7 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 2
         val values = ContentValues().apply {
             put("day", s.day)
             put("items", s.items)
-            put("shift_min", s.shiftMin)
-            put("break_min", s.breakMin)
+            put("overtime_min", s.overtimeMin)
         }
         writableDatabase.insertWithOnConflict("day_stats", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }

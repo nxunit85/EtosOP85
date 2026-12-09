@@ -79,6 +79,13 @@ private val Ink = Color(0xFF111111)
 private val Muted = Color(0xFF5F6368)
 private val Panel = Color.White.copy(alpha = 0.92f)
 
+/** Rating colours: 90%+ green, 75–90% orange, below 75% red. */
+private fun ratingColor(pct: Double): Color = when {
+    pct >= 90.0 -> OkGreen
+    pct >= 75.0 -> RackOrange
+    else -> StopRed
+}
+
 private val EtosColors = lightColorScheme(
     primary = EtosBlue,
     onPrimary = Color.White,
@@ -87,6 +94,9 @@ private val EtosColors = lightColorScheme(
     onSurface = Ink,
     onBackground = Ink,
 )
+
+/** Each tap on "+ Overtime" adds this many minutes. */
+private const val OVERTIME_STEP_MIN = 30
 
 /** Part of the screen height kept free at the top so the logo on the background stays visible. */
 private const val LOGO_SPACE = 0.31f
@@ -251,7 +261,7 @@ private fun MainScreen(
     logoSpace: Float,
     open: LogEntry?,
     logs: List<LogEntry>,
-    todayNorm: String?,
+    todayNorm: NormLine?,
     onStart: () -> Unit,
     onLocationChange: (String) -> Unit,
     onStop: () -> Unit,
@@ -495,7 +505,7 @@ private fun PanelCard(modifier: Modifier = Modifier, content: @Composable Column
 private fun TotalCard(
     title: String,
     entries: List<LogEntry>,
-    extra: String? = null,
+    extra: NormLine? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val total = entries.sumOf { it.durationMs }
@@ -514,7 +524,7 @@ private fun TotalCard(
                     color = Muted,
                 )
                 if (extra != null) {
-                    Text(extra, style = MaterialTheme.typography.bodyMedium, color = EtosBlue, fontWeight = FontWeight.Bold)
+                    Text(extra.text, style = MaterialTheme.typography.bodyMedium, color = ratingColor(extra.pct), fontWeight = FontWeight.Bold)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -596,7 +606,7 @@ private fun Header(title: String, onBack: () -> Unit) {
 private fun DaysScreen(
     logoSpace: Float,
     logs: List<LogEntry>,
-    normFor: (String) -> String?,
+    normFor: (String) -> NormLine?,
     onBack: () -> Unit,
     onOpenDay: (String) -> Unit,
 ) {
@@ -632,7 +642,7 @@ private fun DayScreen(
     logoSpace: Float,
     key: String,
     entries: List<LogEntry>,
-    norm: String?,
+    norm: NormLine?,
     onBack: () -> Unit,
     onOpenNorm: () -> Unit,
     onEdit: (LogEntry) -> Unit,
@@ -749,14 +759,13 @@ private fun NormScreen(
     onBack: () -> Unit,
 ) {
     var items by remember(key) { mutableStateOf(stats?.items?.takeIf { it > 0 }?.toString() ?: "") }
-    var shiftMin by remember(key) { mutableIntStateOf(stats?.shiftMin ?: norm.shiftMin) }
-    var breakMin by remember(key) { mutableIntStateOf(stats?.breakMin ?: norm.breakMin) }
+    var overtimeMin by remember(key) { mutableIntStateOf(stats?.overtimeMin ?: 0) }
     var showSettings by remember { mutableStateOf(false) }
 
-    fun persist() = onSave(DayStats(key, items.toIntOrNull() ?: 0, shiftMin, breakMin))
+    fun persist() = onSave(DayStats(key, items.toIntOrNull() ?: 0, overtimeMin))
 
     val itemCount = items.toIntOrNull() ?: 0
-    val result = computeNorm(norm, itemCount, shiftMin, breakMin, lostMs)
+    val result = computeNorm(norm, itemCount, overtimeMin, lostMs)
 
     Column(
         Modifier
@@ -773,16 +782,45 @@ private fun NormScreen(
             Column(Modifier.padding(16.dp)) {
                 Text("Items picked", fontWeight = FontWeight.Medium)
                 NumField(items, { items = it.take(6); persist() }, Modifier.fillMaxWidth(), big = true)
-                Spacer(Modifier.height(10.dp))
-                HmField("Shift", shiftMin, key) { shiftMin = it; persist() }
-                Spacer(Modifier.height(6.dp))
-                HmField("Breaks", breakMin, key) { breakMin = it; persist() }
-                Text(
-                    "Tip: mid-shift, enter the time worked so far to see if you're on track.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Working time", fontWeight = FontWeight.Medium)
+                        Text(
+                            if (overtimeMin > 0) "${formatHm(norm.netMin)} + ${formatHm(overtimeMin)} overtime"
+                            else "${formatHm(norm.netMin)} (no overtime)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                        )
+                    }
+                    Text(
+                        formatHm(norm.netMin + overtimeMin),
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { overtimeMin += OVERTIME_STEP_MIN; persist() },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RackOrange, contentColor = Color.White),
+                    ) {
+                        Text("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontWeight = FontWeight.Bold)
+                    }
+                    if (overtimeMin > 0) {
+                        OutlinedButton(
+                            onClick = { overtimeMin = (overtimeMin - OVERTIME_STEP_MIN).coerceAtLeast(0); persist() },
+                            modifier = Modifier.height(52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = RackOrange),
+                        ) {
+                            Text("−", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -799,13 +837,12 @@ private fun NormScreen(
                         fontSize = 56.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace,
-                        color = when {
-                            itemCount == 0 -> Muted
-                            result.pct >= 100.0 -> OkGreen
-                            else -> RackOrange
-                        },
+                        color = if (itemCount == 0) Muted else ratingColor(result.pct),
                     )
-                    Text("100% = ${ceil(result.target).toInt()} items in ${formatHm(result.netMin)} working time")
+                    Text(
+                        "100% = ${ceil(result.target).toInt()} items in ${formatHm(result.netMin)} working time",
+                        textAlign = TextAlign.Center,
+                    )
                     val diff = itemCount - result.target
                     Text(
                         if (diff < 0) "${ceil(-diff).toInt()} more items to reach 100%"

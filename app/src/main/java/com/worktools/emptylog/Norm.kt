@@ -12,11 +12,11 @@ data class Norm(val items: Int = 1400, val shiftMin: Int = 510, val breakMin: In
     val perHour: Double get() = if (netMin > 0) items * 60.0 / netMin else 0.0
 }
 
-/** What you entered for one day. */
-data class DayStats(val day: String, val items: Int, val shiftMin: Int, val breakMin: Int)
+/** What you entered for one day. Working time is always the norm time (7:30) plus any overtime. */
+data class DayStats(val day: String, val items: Int, val overtimeMin: Int)
 
 data class NormResult(
-    val netMin: Int,          // your working time (shift minus breaks)
+    val netMin: Int,          // your working time (norm time + overtime)
     val target: Double,       // items needed for 100% in that time
     val pct: Double,          // your rating
     val pacePerHour: Double,  // your items per working hour
@@ -25,8 +25,8 @@ data class NormResult(
     val adjustedPct: Double?, // rating if the waiting time is left out
 )
 
-fun computeNorm(norm: Norm, items: Int, shiftMin: Int, breakMin: Int, lostMs: Long): NormResult? {
-    val net = shiftMin - breakMin
+fun computeNorm(norm: Norm, items: Int, overtimeMin: Int, lostMs: Long): NormResult? {
+    val net = norm.netMin + overtimeMin
     if (net <= 0 || norm.perHour <= 0.0) return null
     val target = norm.perHour * net / 60.0
     val lostMin = lostMs / 60000.0
@@ -43,11 +43,14 @@ fun computeNorm(norm: Norm, items: Int, shiftMin: Int, breakMin: Int, lostMs: Lo
     )
 }
 
-/** Short line for day cards, e.g. "Norm 103.2% · 1450 items". Null if no items entered. */
-fun normLine(norm: Norm, stats: DayStats?): String? {
+data class NormLine(val text: String, val pct: Double)
+
+/** Short line for day cards, e.g. "Norm 103.2% · 1450 items · +1:00 OT". Null if no items entered. */
+fun normLine(norm: Norm, stats: DayStats?): NormLine? {
     if (stats == null || stats.items <= 0) return null
-    val r = computeNorm(norm, stats.items, stats.shiftMin, stats.breakMin, 0) ?: return null
-    return "Norm ${formatPct(r.pct)} · ${stats.items} items"
+    val r = computeNorm(norm, stats.items, stats.overtimeMin, 0) ?: return null
+    val ot = if (stats.overtimeMin > 0) " · +${formatHm(stats.overtimeMin)} OT" else ""
+    return NormLine("Norm ${formatPct(r.pct)} · ${stats.items} items$ot", r.pct)
 }
 
 fun formatPct(p: Double): String = String.format(Locale.getDefault(), "%.1f%%", p)
