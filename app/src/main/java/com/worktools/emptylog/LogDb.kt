@@ -1,0 +1,94 @@
+package com.worktools.emptylog
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+/** One "empty location" event: timer started -> location entered -> timer stopped. */
+data class LogEntry(
+    val id: Long,
+    val startedAt: Long,
+    val stoppedAt: Long?,
+    val location: String,
+    val note: String,
+) {
+    val durationMs: Long
+        get() = (stoppedAt ?: System.currentTimeMillis()) - startedAt
+}
+
+/**
+ * Plain SQLite storage (no extra libraries). The running timer is stored the moment
+ * START is pressed, so it survives the screen turning off, the app being closed,
+ * or the phone restarting.
+ */
+class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 1) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE logs (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "started_at INTEGER NOT NULL, " +
+                "stopped_at INTEGER, " +
+                "location TEXT NOT NULL DEFAULT '', " +
+                "note TEXT NOT NULL DEFAULT '')"
+        )
+        db.execSQL("CREATE INDEX idx_logs_started ON logs(started_at)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Future schema changes go here.
+    }
+
+    /** The currently running log, if any. Only one can be open at a time. */
+    fun openEntry(): LogEntry? =
+        query("stopped_at IS NULL", "started_at DESC", "1").firstOrNull()
+
+    /** All finished logs, newest first. */
+    fun finished(): List<LogEntry> =
+        query("stopped_at IS NOT NULL", "started_at DESC", null)
+
+    /** Starts a new log, unless one is already running (then that one is returned). */
+    fun start(now: Long): LogEntry {
+        openEntry()?.let { return it }
+        val values = ContentValues().apply { put("started_at", now) }
+        val id = writableDatabase.insert("logs", null, values)
+        return LogEntry(id, now, null, "", "")
+    }
+
+    fun setLocation(id: Long, location: String) {
+        val values = ContentValues().apply { put("location", location) }
+        writableDatabase.update("logs", values, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun stop(id: Long, now: Long) {
+        val values = ContentValues().apply { put("stopped_at", now) }
+        writableDatabase.update("logs", values, "id = ? AND stopped_at IS NULL", arrayOf(id.toString()))
+    }
+
+    fun delete(id: Long) {
+        writableDatabase.delete("logs", "id = ?", arrayOf(id.toString()))
+    }
+
+    private fun query(selection: String, orderBy: String, limit: String?): List<LogEntry> {
+        val result = ArrayList<LogEntry>()
+        readableDatabase.query(
+            "logs",
+            arrayOf("id", "started_at", "stopped_at", "location", "note"),
+            selection, null, null, null, orderBy, limit
+        ).use { c ->
+            while (c.moveToNext()) {
+                result.add(
+                    LogEntry(
+                        id = c.getLong(0),
+                        startedAt = c.getLong(1),
+                        stoppedAt = if (c.isNull(2)) null else c.getLong(2),
+                        location = c.getString(3) ?: "",
+                        note = c.getString(4) ?: "",
+                    )
+                )
+            }
+        }
+        return result
+    }
+}
