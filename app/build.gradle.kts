@@ -12,8 +12,10 @@ android {
         applicationId = "com.worktools.emptylog"
         minSdk = 24          // Android 7.0
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        // Each GitHub build gets a higher number, so Android sees it as a newer version.
+        val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = build
+        versionName = "0.1.$build"
     }
 
     // One fixed key for every build, wherever it's built. Android only installs an update
