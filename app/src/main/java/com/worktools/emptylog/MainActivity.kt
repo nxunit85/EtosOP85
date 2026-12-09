@@ -155,6 +155,7 @@ private sealed class Screen {
     data class Day(val key: String) : Screen()
     data class NormCalc(val key: String, val back: Screen) : Screen()
     object Contacts : Screen()
+    object Stats : Screen()
 }
 
 @Composable
@@ -163,6 +164,10 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     var logs by remember { mutableStateOf(db.finished()) }
     var norm by remember { mutableStateOf(normSettings.load()) }
     var stats by remember { mutableStateOf(db.allDayStats()) }
+    val lostByDay = remember(logs) {
+        logs.groupBy { dayKey(it.startedAt) }.mapValues { e -> e.value.sumOf { it.durationMs } }
+    }
+    fun lineFor(key: String) = normLine(norm, stats[key], lostByDay[key] ?: 0L)
     var screen by remember { mutableStateOf<Screen>(Screen.Main) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
 
@@ -195,7 +200,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     logoSpace = logoSpace.value,
                     open = open,
                     logs = logs,
-                    todayNorm = normLine(norm, stats[dayKey(System.currentTimeMillis())]),
+                    todayNorm = lineFor(dayKey(System.currentTimeMillis())),
                     onStart = { db.start(System.currentTimeMillis()); reload() },
                     onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
                     onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
@@ -203,12 +208,13 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onOpenDays = { screen = Screen.Days },
                     onOpenNorm = { screen = Screen.NormCalc(dayKey(System.currentTimeMillis()), Screen.Main) },
                     onOpenContacts = { screen = Screen.Contacts },
+                    onOpenStats = { screen = Screen.Stats },
                     onEdit = { editing = it },
                 )
                 Screen.Days -> DaysScreen(
                     logoSpace = logoSpace.value,
                     logs = logs,
-                    normFor = { key -> normLine(norm, stats[key]) },
+                    normFor = { key -> lineFor(key) },
                     onBack = { screen = Screen.Main },
                     onOpenDay = { screen = Screen.Day(it) },
                 )
@@ -216,7 +222,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     logoSpace = logoSpace.value,
                     key = s.key,
                     entries = logs.filter { dayKey(it.startedAt) == s.key }.sortedBy { it.startedAt },
-                    norm = normLine(norm, stats[s.key]),
+                    norm = lineFor(s.key),
                     onBack = { screen = Screen.Days },
                     onOpenNorm = { screen = Screen.NormCalc(s.key, s) },
                     onEdit = { editing = it },
@@ -230,6 +236,11 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onSave = { st -> db.saveDayStats(st); stats = db.allDayStats() },
                     onSaveNorm = { n -> normSettings.save(n); norm = n },
                     onBack = { screen = s.back },
+                )
+                Screen.Stats -> StatsScreen(
+                    logoSpace = logoSpace.value,
+                    data = computeStats(norm, logs, stats, System.currentTimeMillis()),
+                    onBack = { screen = Screen.Main },
                 )
                 Screen.Contacts -> ContactsScreen(
                     logoSpace = logoSpace.value,
@@ -288,6 +299,7 @@ private fun MainScreen(
     onOpenDays: () -> Unit,
     onOpenNorm: () -> Unit,
     onOpenContacts: () -> Unit,
+    onOpenStats: () -> Unit,
     onEdit: (LogEntry) -> Unit,
 ) {
     val todayKey = dayKey(System.currentTimeMillis())
@@ -336,7 +348,11 @@ private fun MainScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelButton("Days", onOpenDays, Modifier.weight(1f))
             PanelButton("Norm", onOpenNorm, Modifier.weight(1f))
-            PanelButton("Contacts", onOpenContacts, Modifier.weight(1.25f))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelButton("Stats", onOpenStats, Modifier.weight(1f))
+            PanelButton("Contacts", onOpenContacts, Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -539,7 +555,7 @@ private fun TotalCard(
                     color = Muted,
                 )
                 if (extra != null) {
-                    RatingText(extra.text, extra.pct, fontSize = 14.sp)
+                    NormLineView(extra)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -946,4 +962,20 @@ private fun NormScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun NormLineView(line: NormLine) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Norm ", fontSize = 13.sp, color = Muted)
+        RatingText(formatPct(line.pct), line.pct, fontSize = 15.sp)
+    }
+    if (line.adjustedPct != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Excl. PR waits ", fontSize = 13.sp, color = Muted)
+            RatingText(formatPct(line.adjustedPct), line.adjustedPct, fontSize = 15.sp)
+        }
+    }
+    val ot = if (line.overtimeMin > 0) " · +${formatHm(line.overtimeMin)} OT" else ""
+    Text("${line.items} items$ot", fontSize = 12.sp, color = Muted)
 }

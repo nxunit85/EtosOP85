@@ -43,14 +43,14 @@ fun computeNorm(norm: Norm, items: Int, overtimeMin: Int, lostMs: Long): NormRes
     )
 }
 
-data class NormLine(val text: String, val pct: Double)
+/** Rating summary for a day card: raw rating, and rating with PR waiting time left out (null if no waits). */
+data class NormLine(val items: Int, val overtimeMin: Int, val pct: Double, val adjustedPct: Double?)
 
-/** Short line for day cards, e.g. "Norm 103.2% · 1450 items · +1:00 OT". Null if no items entered. */
-fun normLine(norm: Norm, stats: DayStats?): NormLine? {
+/** Null if no items were entered for that day. */
+fun normLine(norm: Norm, stats: DayStats?, lostMs: Long): NormLine? {
     if (stats == null || stats.items <= 0) return null
-    val r = computeNorm(norm, stats.items, stats.overtimeMin, 0) ?: return null
-    val ot = if (stats.overtimeMin > 0) " · +${formatHm(stats.overtimeMin)} OT" else ""
-    return NormLine("Norm ${formatPct(r.pct)} · ${stats.items} items$ot", r.pct)
+    val r = computeNorm(norm, stats.items, stats.overtimeMin, lostMs) ?: return null
+    return NormLine(stats.items, stats.overtimeMin, r.pct, if (lostMs > 0) r.adjustedPct else null)
 }
 
 fun formatPct(p: Double): String = String.format(Locale.getDefault(), "%.1f%%", p)

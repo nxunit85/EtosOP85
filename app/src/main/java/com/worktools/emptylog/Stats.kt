@@ -1,0 +1,307 @@
+package com.worktools.emptylog
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Calendar
+import kotlin.math.roundToInt
+
+// ---------------------------------------------------------------- Calculations
+
+/**
+ * Rating over a period. Weighted by working time, like a rating over several days:
+ * total items picked ÷ total norm items for all the working time in the period.
+ */
+data class PeriodStats(
+    val label: String,
+    val days: Int,
+    val items: Int,
+    val rawPct: Double?,        // as the system counts it
+    val adjustedPct: Double?,   // with PR waiting time taken out of the working time
+    val avgItemsPerDay: Double?,
+)
+
+data class DayRating(val day: String, val pct: Double, val adjustedPct: Double?)
+
+data class LocationStat(val location: String, val count: Int, val totalMs: Long)
+
+data class AllStats(
+    val periods: List<PeriodStats>,
+    val totalItems: Int,
+    val daysWithItems: Int,
+    val totalWorkMin: Int,
+    val totalOvertimeMin: Int,
+    val overtimeDays: Int,
+    val emptyCount: Int,
+    val lostMs: Long,
+    val avgWaitMs: Long?,
+    val longest: LogEntry?,
+    val daysWithWaits: Int,
+    val lostItems: Double,
+    val best: DayRating?,
+    val worst: DayRating?,
+    val bestAdjusted: DayRating?,
+    val topLocations: List<LocationStat>,
+    val topAisles: List<LocationStat>,
+)
+
+private fun dayKeyDaysAgo(now: Long, daysAgo: Int): String {
+    val c = Calendar.getInstance()
+    c.timeInMillis = now
+    c.add(Calendar.DAY_OF_YEAR, -daysAgo)
+    return dayKey(c.timeInMillis)
+}
+
+fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>, now: Long): AllStats {
+    val lostByDay = logs.groupBy { dayKey(it.startedAt) }.mapValues { e -> e.value.sumOf { it.durationMs } }
+    val workedDays = stats.values.filter { it.items > 0 }.sortedBy { it.day }
+
+    fun period(label: String, fromKey: String?): PeriodStats {
+        val days = workedDays.filter { fromKey == null || it.day >= fromKey }
+        var items = 0
+        var target = 0.0
+        var adjustedTarget = 0.0
+        for (d in days) {
+            val r = computeNorm(norm, d.items, d.overtimeMin, lostByDay[d.day] ?: 0L) ?: continue
+            items += d.items
+            target += r.target
+            adjustedTarget += norm.perHour * (r.netMin - r.lostMin).coerceAtLeast(0.0) / 60.0
+        }
+        return PeriodStats(
+            label = label,
+            days = days.size,
+            items = items,
+            rawPct = if (target > 0) items / target * 100.0 else null,
+            adjustedPct = if (adjustedTarget > 0) items / adjustedTarget * 100.0 else null,
+            avgItemsPerDay = if (days.isNotEmpty()) items.toDouble() / days.size else null,
+        )
+    }
+
+    val ratings = workedDays.mapNotNull { d ->
+        val lost = lostByDay[d.day] ?: 0L
+        computeNorm(norm, d.items, d.overtimeMin, lost)?.let {
+            DayRating(d.day, it.pct, if (lost > 0) it.adjustedPct else it.pct)
+        }
+    }
+
+    val lostMs = logs.sumOf { it.durationMs }
+    val located = logs.filter { isValidLocation(it.location) }
+    val topLocations = located.groupBy { it.location }
+        .map { (loc, list) -> LocationStat(loc, list.size, list.sumOf { it.durationMs }) }
+        .sortedWith(compareByDescending<LocationStat> { it.count }.thenByDescending { it.totalMs })
+        .take(5)
+    val topAisles = located.groupBy { it.location.substringBefore("-") }
+        .map { (aisle, list) -> LocationStat("Aisle $aisle", list.size, list.sumOf { it.durationMs }) }
+        .sortedWith(compareByDescending<LocationStat> { it.count }.thenByDescending { it.totalMs })
+        .take(3)
+
+    return AllStats(
+        periods = listOf(
+            period("Today", dayKeyDaysAgo(now, 0)),
+            period("Last 7 days", dayKeyDaysAgo(now, 6)),
+            period("Last 30 days", dayKeyDaysAgo(now, 29)),
+            period("All time", null),
+        ),
+        totalItems = workedDays.sumOf { it.items },
+        daysWithItems = workedDays.size,
+        totalWorkMin = workedDays.sumOf { norm.netMin + it.overtimeMin },
+        totalOvertimeMin = workedDays.sumOf { it.overtimeMin },
+        overtimeDays = workedDays.count { it.overtimeMin > 0 },
+        emptyCount = logs.size,
+        lostMs = lostMs,
+        avgWaitMs = if (logs.isNotEmpty()) lostMs / logs.size else null,
+        longest = logs.maxByOrNull { it.durationMs },
+        daysWithWaits = lostByDay.size,
+        lostItems = norm.perHour * (lostMs / 60000.0) / 60.0,
+        best = ratings.maxByOrNull { it.pct },
+        worst = ratings.minByOrNull { it.pct },
+        bestAdjusted = ratings.maxByOrNull { it.adjustedPct ?: it.pct },
+        topLocations = topLocations,
+        topAisles = topAisles,
+    )
+}
+
+// ---------------------------------------------------------------- Screen
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        fontFamily = Stencil,
+        fontSize = 15.sp,
+        letterSpacing = 1.sp,
+        color = RackOrange,
+    )
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+private fun StatRow(label: String, value: String, valueColor: Color = Ink) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = Muted, fontSize = 14.sp)
+        Text(value, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 15.sp, color = valueColor)
+    }
+}
+
+@Composable
+private fun PctCell(pct: Double?, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+        if (pct == null) Text("—", color = Muted, fontSize = 15.sp)
+        else RatingText(formatPct(pct), pct, fontSize = 15.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(Modifier.height(logoSpace.dp))
+        ScreenHeader("Stats", onBack)
+        Spacer(Modifier.height(8.dp))
+
+        // Ratings per period
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SectionTitle("Norm rating")
+                Row(Modifier.fillMaxWidth()) {
+                    Text("Period", Modifier.weight(1.3f), fontSize = 12.sp, color = Muted)
+                    Text("Days", Modifier.weight(0.5f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
+                    Text("Norm", Modifier.weight(1f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
+                    Text("Excl. waits", Modifier.weight(1.1f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0x22000000))
+                data.periods.forEach { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.label, Modifier.weight(1.3f), fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Text(
+                            p.days.toString(),
+                            Modifier.weight(0.5f),
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.End,
+                            fontSize = 14.sp,
+                        )
+                        PctCell(p.rawPct, Modifier.weight(1f))
+                        PctCell(p.adjustedPct, Modifier.weight(1.1f))
+                    }
+                }
+                Text(
+                    "Averages are weighted by working time: total items ÷ total norm items. " +
+                        "\"Excl. waits\" takes the logged PR waiting time out of your working time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Production
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SectionTitle("Production")
+                StatRow("Days with items entered", data.daysWithItems.toString())
+                StatRow("Total items", data.totalItems.toString())
+                data.periods.forEach { p ->
+                    if (p.label != "Today" && p.avgItemsPerDay != null) {
+                        StatRow("Avg items/day · ${p.label.lowercase()}", p.avgItemsPerDay.roundToInt().toString())
+                    }
+                }
+                StatRow("Total working time", formatHm(data.totalWorkMin))
+                StatRow(
+                    "Overtime",
+                    if (data.totalOvertimeMin > 0) "${formatHm(data.totalOvertimeMin)} on ${data.overtimeDays} day(s)" else "none",
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Records
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SectionTitle("Records")
+                if (data.best == null) {
+                    Text("Enter your items in Norm to see records.", color = Muted, fontSize = 14.sp)
+                } else {
+                    RecordRow("Best day", data.best.day, data.best.pct)
+                    data.worst?.let { RecordRow("Lowest day", it.day, it.pct) }
+                    data.bestAdjusted?.let { b ->
+                        b.adjustedPct?.let { RecordRow("Best excl. waits", b.day, it) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Empty locations
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SectionTitle("Empty locations")
+                StatRow("Empty locations logged", data.emptyCount.toString())
+                StatRow("Total time lost", formatDuration(data.lostMs), if (data.lostMs > 0) RackOrange else Ink)
+                StatRow("≈ Items lost at norm pace", data.lostItems.roundToInt().toString())
+                data.avgWaitMs?.let { StatRow("Average wait per PR", formatDuration(it)) }
+                if (data.daysWithWaits > 0) {
+                    StatRow("Average lost per day", formatDuration(data.lostMs / data.daysWithWaits))
+                }
+                data.longest?.let {
+                    val where = if (isValidLocation(it.location)) it.location else "no location"
+                    StatRow("Longest wait", "${formatDuration(it.durationMs)} · $where")
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Hot spots
+        if (data.topLocations.isNotEmpty()) {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    SectionTitle("Most often empty")
+                    data.topLocations.forEach {
+                        StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}", EtosBlue)
+                    }
+                    if (data.topAisles.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        data.topAisles.forEach {
+                            StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}")
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun RecordRow(label: String, day: String, pct: Double) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Muted, fontSize = 14.sp)
+            Text(dayLabel(day), fontSize = 12.sp, color = Muted)
+        }
+        RatingText(formatPct(pct), pct, fontSize = 18.sp, fontFamily = FontFamily.Monospace)
+    }
+}
