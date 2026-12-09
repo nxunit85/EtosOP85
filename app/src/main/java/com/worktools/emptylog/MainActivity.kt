@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +45,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,9 +62,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 // Colours taken from the warehouse background: blue racks, orange beams.
 private val EtosBlue = Color(0xFF1E4FA3)
@@ -97,10 +103,11 @@ class MainActivity : ComponentActivity() {
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val db = LogDb(applicationContext)
+        val normSettings = NormSettings(applicationContext)
         setContent {
             MaterialTheme(colorScheme = EtosColors) {
                 Box(Modifier.fillMaxSize()) {
-                    EmptyLogApp(db)
+                    EmptyLogApp(db, normSettings)
                     if (showJoke.value) JokeOverlay(onDismiss = { showJoke.value = false })
                 }
             }
@@ -123,12 +130,15 @@ private sealed class Screen {
     object Main : Screen()
     object Days : Screen()
     data class Day(val key: String) : Screen()
+    data class NormCalc(val key: String, val back: Screen) : Screen()
 }
 
 @Composable
-fun EmptyLogApp(db: LogDb) {
+fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     var open by remember { mutableStateOf(db.openEntry()) }
     var logs by remember { mutableStateOf(db.finished()) }
+    var norm by remember { mutableStateOf(normSettings.load()) }
+    var stats by remember { mutableStateOf(db.allDayStats()) }
     var screen by remember { mutableStateOf<Screen>(Screen.Main) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
 
@@ -138,7 +148,11 @@ fun EmptyLogApp(db: LogDb) {
     }
 
     BackHandler(enabled = screen != Screen.Main) {
-        screen = if (screen is Screen.Day) Screen.Days else Screen.Main
+        screen = when (val s = screen) {
+            is Screen.Day -> Screen.Days
+            is Screen.NormCalc -> s.back
+            else -> Screen.Main
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -157,16 +171,19 @@ fun EmptyLogApp(db: LogDb) {
                     logoSpace = logoSpace.value,
                     open = open,
                     logs = logs,
+                    todayNorm = normLine(norm, stats[dayKey(System.currentTimeMillis())]),
                     onStart = { db.start(System.currentTimeMillis()); reload() },
                     onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
                     onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
                     onDiscard = { open?.let { db.delete(it.id) }; reload() },
                     onOpenDays = { screen = Screen.Days },
+                    onOpenNorm = { screen = Screen.NormCalc(dayKey(System.currentTimeMillis()), Screen.Main) },
                     onEdit = { editing = it },
                 )
                 Screen.Days -> DaysScreen(
                     logoSpace = logoSpace.value,
                     logs = logs,
+                    normFor = { key -> normLine(norm, stats[key]) },
                     onBack = { screen = Screen.Main },
                     onOpenDay = { screen = Screen.Day(it) },
                 )
@@ -174,8 +191,20 @@ fun EmptyLogApp(db: LogDb) {
                     logoSpace = logoSpace.value,
                     key = s.key,
                     entries = logs.filter { dayKey(it.startedAt) == s.key }.sortedBy { it.startedAt },
+                    norm = normLine(norm, stats[s.key]),
                     onBack = { screen = Screen.Days },
+                    onOpenNorm = { screen = Screen.NormCalc(s.key, s) },
                     onEdit = { editing = it },
+                )
+                is Screen.NormCalc -> NormScreen(
+                    logoSpace = logoSpace.value,
+                    key = s.key,
+                    norm = norm,
+                    stats = stats[s.key],
+                    lostMs = logs.filter { dayKey(it.startedAt) == s.key }.sumOf { it.durationMs },
+                    onSave = { st -> db.saveDayStats(st); stats = db.allDayStats() },
+                    onSaveNorm = { n -> normSettings.save(n); norm = n },
+                    onBack = { screen = s.back },
                 )
             }
         }
@@ -222,11 +251,13 @@ private fun MainScreen(
     logoSpace: Float,
     open: LogEntry?,
     logs: List<LogEntry>,
+    todayNorm: String?,
     onStart: () -> Unit,
     onLocationChange: (String) -> Unit,
     onStop: () -> Unit,
     onDiscard: () -> Unit,
     onOpenDays: () -> Unit,
+    onOpenNorm: () -> Unit,
     onEdit: (LogEntry) -> Unit,
 ) {
     val todayKey = dayKey(System.currentTimeMillis())
@@ -243,7 +274,7 @@ private fun MainScreen(
             Spacer(Modifier.height(logoSpace.dp))
             RunningPanel(open, onLocationChange, onStop, onDiscard)
             Spacer(Modifier.height(12.dp))
-            TotalCard(title = "Today", entries = today, onClick = onOpenDays)
+            TotalCard(title = "Today", entries = today, extra = todayNorm, onClick = onOpenDays)
             Spacer(Modifier.height(16.dp))
         }
         return
@@ -264,19 +295,15 @@ private fun MainScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
-        TotalCard(title = "Today", entries = today, onClick = onOpenDays)
+        TotalCard(title = "Today", entries = today, extra = todayNorm, onClick = onOpenDays)
         Spacer(Modifier.height(8.dp))
         PanelCard(Modifier.fillMaxWidth().weight(1f)) {
             LogList(today, onEdit, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = onOpenDays,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = EtosBlue),
-        ) {
-            Text("All days", fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelButton("All days", onOpenDays, Modifier.weight(1f))
+            PanelButton("Norm", onOpenNorm, Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -465,7 +492,12 @@ private fun PanelCard(modifier: Modifier = Modifier, content: @Composable Column
 }
 
 @Composable
-private fun TotalCard(title: String, entries: List<LogEntry>, onClick: (() -> Unit)? = null) {
+private fun TotalCard(
+    title: String,
+    entries: List<LogEntry>,
+    extra: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
     val total = entries.sumOf { it.durationMs }
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     PanelCard(Modifier.fillMaxWidth()) {
@@ -481,6 +513,9 @@ private fun TotalCard(title: String, entries: List<LogEntry>, onClick: (() -> Un
                     style = MaterialTheme.typography.bodyMedium,
                     color = Muted,
                 )
+                if (extra != null) {
+                    Text(extra, style = MaterialTheme.typography.bodyMedium, color = EtosBlue, fontWeight = FontWeight.Bold)
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("Time lost", style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -558,7 +593,13 @@ private fun Header(title: String, onBack: () -> Unit) {
 // ---------------------------------------------------------------- Daily stack
 
 @Composable
-private fun DaysScreen(logoSpace: Float, logs: List<LogEntry>, onBack: () -> Unit, onOpenDay: (String) -> Unit) {
+private fun DaysScreen(
+    logoSpace: Float,
+    logs: List<LogEntry>,
+    normFor: (String) -> String?,
+    onBack: () -> Unit,
+    onOpenDay: (String) -> Unit,
+) {
     val days = logs.groupBy { dayKey(it.startedAt) }.entries.toList()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
@@ -575,7 +616,12 @@ private fun DaysScreen(logoSpace: Float, logs: List<LogEntry>, onBack: () -> Uni
             contentPadding = PaddingValues(bottom = 12.dp),
         ) {
             items(days, key = { it.key }) { day ->
-                TotalCard(title = dayLabel(day.key), entries = day.value, onClick = { onOpenDay(day.key) })
+                TotalCard(
+                    title = dayLabel(day.key),
+                    entries = day.value,
+                    extra = normFor(day.key),
+                    onClick = { onOpenDay(day.key) },
+                )
             }
         }
     }
@@ -586,14 +632,18 @@ private fun DayScreen(
     logoSpace: Float,
     key: String,
     entries: List<LogEntry>,
+    norm: String?,
     onBack: () -> Unit,
+    onOpenNorm: () -> Unit,
     onEdit: (LogEntry) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
         Header(dayLabel(key), onBack)
         Spacer(Modifier.height(8.dp))
-        TotalCard(title = "Shift total", entries = entries)
+        TotalCard(title = "Shift total", entries = entries, extra = norm)
+        Spacer(Modifier.height(8.dp))
+        PanelButton("Norm calculator for this day", onOpenNorm, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         PanelCard(Modifier.fillMaxWidth().weight(1f)) {
             LogList(entries, onEdit, Modifier.fillMaxSize())
@@ -637,4 +687,210 @@ private fun EditDialog(
             }
         },
     )
+}
+
+// ---------------------------------------------------------------- Norm calculator
+
+@Composable
+private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = EtosBlue),
+    ) {
+        Text(text, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun NumField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, big: Boolean = false) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { v -> onValueChange(v.filter { it.isDigit() }) },
+        singleLine = true,
+        textStyle = TextStyle(
+            fontSize = if (big) 28.sp else 18.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (big) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            color = Ink,
+        ),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        modifier = modifier,
+    )
+}
+
+/** Hours + minutes as two number fields (phone number keyboards often have no ":" key). */
+@Composable
+private fun HmField(label: String, initialMin: Int, stateKey: Any, onChange: (Int) -> Unit) {
+    var h by remember(stateKey) { mutableStateOf((initialMin / 60).toString()) }
+    var m by remember(stateKey) { mutableStateOf((initialMin % 60).toString()) }
+    fun emit() = onChange((h.toIntOrNull() ?: 0) * 60 + (m.toIntOrNull() ?: 0).coerceAtMost(59))
+
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        NumField(h, { h = it.take(2); emit() }, Modifier.width(72.dp))
+        Text(" h  ", color = Muted)
+        NumField(m, { m = it.take(2); emit() }, Modifier.width(72.dp))
+        Text(" min", color = Muted)
+    }
+}
+
+@Composable
+private fun NormScreen(
+    logoSpace: Float,
+    key: String,
+    norm: Norm,
+    stats: DayStats?,
+    lostMs: Long,
+    onSave: (DayStats) -> Unit,
+    onSaveNorm: (Norm) -> Unit,
+    onBack: () -> Unit,
+) {
+    var items by remember(key) { mutableStateOf(stats?.items?.takeIf { it > 0 }?.toString() ?: "") }
+    var shiftMin by remember(key) { mutableIntStateOf(stats?.shiftMin ?: norm.shiftMin) }
+    var breakMin by remember(key) { mutableIntStateOf(stats?.breakMin ?: norm.breakMin) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    fun persist() = onSave(DayStats(key, items.toIntOrNull() ?: 0, shiftMin, breakMin))
+
+    val itemCount = items.toIntOrNull() ?: 0
+    val result = computeNorm(norm, itemCount, shiftMin, breakMin, lostMs)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(Modifier.height(logoSpace.dp))
+        Header("Norm · ${dayLabel(key)}", onBack)
+        Spacer(Modifier.height(8.dp))
+
+        // Your day
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Items picked", fontWeight = FontWeight.Medium)
+                NumField(items, { items = it.take(6); persist() }, Modifier.fillMaxWidth(), big = true)
+                Spacer(Modifier.height(10.dp))
+                HmField("Shift", shiftMin, key) { shiftMin = it; persist() }
+                Spacer(Modifier.height(6.dp))
+                HmField("Breaks", breakMin, key) { breakMin = it; persist() }
+                Text(
+                    "Tip: mid-shift, enter the time worked so far to see if you're on track.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Result
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (result == null) {
+                    Text("Shift must be longer than the breaks.", color = StopRed)
+                } else {
+                    Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
+                    Text(
+                        if (itemCount > 0) formatPct(result.pct) else "—",
+                        fontSize = 56.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        color = when {
+                            itemCount == 0 -> Muted
+                            result.pct >= 100.0 -> OkGreen
+                            else -> RackOrange
+                        },
+                    )
+                    Text("100% = ${ceil(result.target).toInt()} items in ${formatHm(result.netMin)} working time")
+                    val diff = itemCount - result.target
+                    Text(
+                        if (diff < 0) "${ceil(-diff).toInt()} more items to reach 100%"
+                        else "${floor(diff).toInt()} items above norm",
+                        fontWeight = FontWeight.Bold,
+                        color = if (diff < 0) StopRed else OkGreen,
+                    )
+                    if (itemCount > 0) {
+                        Text(
+                            "Your pace ${formatOne(result.pacePerHour)}/h · norm ${formatOne(norm.perHour)}/h",
+                            color = Muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Empty locations
+        if (result != null) {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Empty locations", fontWeight = FontWeight.Bold)
+                    if (lostMs <= 0) {
+                        Text("No waiting time logged for this day.", color = Muted)
+                    } else {
+                        Text("Waiting for PR: ${formatDuration(lostMs)}")
+                        Text("≈ ${result.lostItems.roundToInt()} items you could have picked at norm pace")
+                        if (itemCount > 0 && result.adjustedPct != null) {
+                            Text(
+                                "Rating without the waiting time: ${formatPct(result.adjustedPct)}",
+                                fontWeight = FontWeight.Bold,
+                                color = EtosBlue,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // Norm settings
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { showSettings = !showSettings },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Norm settings", fontWeight = FontWeight.Bold)
+                        Text(
+                            "100% = ${norm.items} items in ${formatHm(norm.shiftMin)} with ${formatHm(norm.breakMin)} breaks",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                        )
+                    }
+                    Text(if (showSettings) "▲" else "▼", color = EtosBlue)
+                }
+                if (showSettings) {
+                    var nItems by remember { mutableStateOf(norm.items.toString()) }
+                    var nShift by remember { mutableIntStateOf(norm.shiftMin) }
+                    var nBreak by remember { mutableIntStateOf(norm.breakMin) }
+                    fun saveNorm() {
+                        val i = nItems.toIntOrNull() ?: return
+                        if (i > 0 && nShift > nBreak) onSaveNorm(Norm(i, nShift, nBreak))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Items for 100%", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        NumField(nItems, { nItems = it.take(6); saveNorm() }, Modifier.width(120.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    HmField("Norm shift", norm.shiftMin, "normShift") { nShift = it; saveNorm() }
+                    Spacer(Modifier.height(6.dp))
+                    HmField("Norm breaks", norm.breakMin, "normBreak") { nBreak = it; saveNorm() }
+                    Text(
+                        "= ${formatOne(norm.perHour)} items per working hour",
+                        color = EtosBlue,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
 }

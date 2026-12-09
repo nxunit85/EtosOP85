@@ -22,7 +22,7 @@ data class LogEntry(
  * START is pressed, so it survives the screen turning off, the app being closed,
  * or the phone restarting.
  */
-class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 1) {
+class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -34,10 +34,46 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 1
                 "note TEXT NOT NULL DEFAULT '')"
         )
         db.execSQL("CREATE INDEX idx_logs_started ON logs(started_at)")
+        createDayStats(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future schema changes go here.
+        // Version 2 adds the norm calculator's per-day numbers. Existing logs are kept.
+        if (oldVersion < 2) createDayStats(db)
+    }
+
+    private fun createDayStats(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS day_stats (" +
+                "day TEXT PRIMARY KEY, " +
+                "items INTEGER NOT NULL DEFAULT 0, " +
+                "shift_min INTEGER NOT NULL, " +
+                "break_min INTEGER NOT NULL)"
+        )
+    }
+
+    fun allDayStats(): Map<String, DayStats> {
+        val result = HashMap<String, DayStats>()
+        readableDatabase.query(
+            "day_stats", arrayOf("day", "items", "shift_min", "break_min"),
+            null, null, null, null, null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val s = DayStats(c.getString(0), c.getInt(1), c.getInt(2), c.getInt(3))
+                result[s.day] = s
+            }
+        }
+        return result
+    }
+
+    fun saveDayStats(s: DayStats) {
+        val values = ContentValues().apply {
+            put("day", s.day)
+            put("items", s.items)
+            put("shift_min", s.shiftMin)
+            put("break_min", s.breakMin)
+        }
+        writableDatabase.insertWithOnConflict("day_stats", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     /** The currently running log, if any. Only one can be open at a time. */
