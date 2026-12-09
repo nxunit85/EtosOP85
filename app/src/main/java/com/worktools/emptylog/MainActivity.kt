@@ -3,7 +3,9 @@ package com.worktools.emptylog
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -79,12 +81,18 @@ private const val LOGO_SPACE = 0.31f
 class MainActivity : ComponentActivity() {
 
     private val showJoke = mutableStateOf(false)
-    private val shakeDetector = ShakeDetector { showJoke.value = true }
+    private val shakeDetector = ShakeDetector {
+        showJoke.value = true
+        playTrombone()
+    }
+    private var player: MediaPlayer? = null
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Never let the phone go to sleep while the app is open (only while it's on screen).
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val db = LogDb(applicationContext)
@@ -93,7 +101,12 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = EtosColors) {
                 Box(Modifier.fillMaxSize()) {
                     EmptyLogApp(db, normSettings)
-                    if (showJoke.value) JokeOverlay(onDismiss = { showJoke.value = false })
+                    if (showJoke.value) {
+                        JokeOverlay(onDismiss = {
+                            showJoke.value = false
+                            stopTrombone()
+                        })
+                    }
                 }
             }
         }
@@ -108,6 +121,31 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         sensorManager?.unregisterListener(shakeDetector)
+        stopTrombone()
+    }
+
+    /** Sad trombone for the shake joke. Restarts from the beginning on every shake. */
+    private fun playTrombone() {
+        stopTrombone()
+        val mp = MediaPlayer.create(this, R.raw.sad_trombone) ?: return
+        mp.setOnCompletionListener {
+            it.release()
+            if (player === it) player = null
+        }
+        player = mp
+        mp.start()
+    }
+
+    private fun stopTrombone() {
+        player?.let {
+            try {
+                if (it.isPlaying) it.stop()
+            } catch (e: IllegalStateException) {
+                // already stopped
+            }
+            it.release()
+        }
+        player = null
     }
 }
 
@@ -277,7 +315,7 @@ private fun MainScreen(
         IndustrialButton(
             onClick = onStart,
             modifier = Modifier.fillMaxWidth().height(124.dp),
-            base = EtosBlue,
+            base = Gunmetal,
             contentColor = Color.White,
             hazard = true,
             corner = 14.dp,

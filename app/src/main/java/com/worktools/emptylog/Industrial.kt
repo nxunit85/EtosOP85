@@ -61,7 +61,7 @@ internal val OkGreen = Color(0xFF2E7D32)
 internal val Ink = Color(0xFF111111)
 internal val Muted = Color(0xFF5F6368)
 internal val Panel = Color.White.copy(alpha = 0.92f)
-internal val Gunmetal = Color(0xFF3A4048)
+internal val Gunmetal = Color(0xFF141414)   // black steel plate
 internal val HazardYellow = Color(0xFFFFC400)
 internal val Steel = Color(0xFFD3D8DE)
 private val HazardBlack = Color(0xFF1A1A1A)
