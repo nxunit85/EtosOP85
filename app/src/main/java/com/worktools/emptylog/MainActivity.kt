@@ -70,31 +70,6 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-// Colours taken from the warehouse background: blue racks, orange beams.
-private val EtosBlue = Color(0xFF1E4FA3)
-private val RackOrange = Color(0xFFE8641E)
-private val StopRed = Color(0xFFD84315)
-private val OkGreen = Color(0xFF2E7D32)
-private val Ink = Color(0xFF111111)
-private val Muted = Color(0xFF5F6368)
-private val Panel = Color.White.copy(alpha = 0.92f)
-
-/** Rating colours: 90%+ green, 75–90% orange, below 75% red. */
-private fun ratingColor(pct: Double): Color = when {
-    pct >= 90.0 -> OkGreen
-    pct >= 75.0 -> RackOrange
-    else -> StopRed
-}
-
-private val EtosColors = lightColorScheme(
-    primary = EtosBlue,
-    onPrimary = Color.White,
-    secondary = RackOrange,
-    onSecondary = Color.White,
-    onSurface = Ink,
-    onBackground = Ink,
-)
-
 /** Each tap on "+ Overtime" adds this many minutes. */
 private const val OVERTIME_STEP_MIN = 30
 
@@ -141,6 +116,7 @@ private sealed class Screen {
     object Days : Screen()
     data class Day(val key: String) : Screen()
     data class NormCalc(val key: String, val back: Screen) : Screen()
+    object Contacts : Screen()
 }
 
 @Composable
@@ -188,6 +164,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onDiscard = { open?.let { db.delete(it.id) }; reload() },
                     onOpenDays = { screen = Screen.Days },
                     onOpenNorm = { screen = Screen.NormCalc(dayKey(System.currentTimeMillis()), Screen.Main) },
+                    onOpenContacts = { screen = Screen.Contacts },
                     onEdit = { editing = it },
                 )
                 Screen.Days -> DaysScreen(
@@ -215,6 +192,10 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onSave = { st -> db.saveDayStats(st); stats = db.allDayStats() },
                     onSaveNorm = { n -> normSettings.save(n); norm = n },
                     onBack = { screen = s.back },
+                )
+                Screen.Contacts -> ContactsScreen(
+                    logoSpace = logoSpace.value,
+                    onBack = { screen = Screen.Main },
                 )
             }
         }
@@ -268,6 +249,7 @@ private fun MainScreen(
     onDiscard: () -> Unit,
     onOpenDays: () -> Unit,
     onOpenNorm: () -> Unit,
+    onOpenContacts: () -> Unit,
     onEdit: (LogEntry) -> Unit,
 ) {
     val todayKey = dayKey(System.currentTimeMillis())
@@ -292,16 +274,18 @@ private fun MainScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
-        Button(
+        IndustrialButton(
             onClick = onStart,
-            modifier = Modifier.fillMaxWidth().height(112.dp),
-            shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = EtosBlue, contentColor = Color.White),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+            modifier = Modifier.fillMaxWidth().height(124.dp),
+            base = EtosBlue,
+            contentColor = Color.White,
+            hazard = true,
+            corner = 14.dp,
+            depth = 7.dp,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("START", fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-                Text("Empty location - PR requested", fontSize = 14.sp)
+                IndustrialLabel("Start", fontSize = 40.sp)
+                Text("Empty location - PR requested", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -312,8 +296,9 @@ private fun MainScreen(
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelButton("All days", onOpenDays, Modifier.weight(1f))
+            PanelButton("Days", onOpenDays, Modifier.weight(1f))
             PanelButton("Norm", onOpenNorm, Modifier.weight(1f))
+            PanelButton("Contacts", onOpenContacts, Modifier.weight(1.25f))
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -364,16 +349,18 @@ private fun RunningPanel(
                 },
             )
             Spacer(Modifier.height(16.dp))
-            Button(
+            IndustrialButton(
                 onClick = { if (isValidLocation(parts.asString())) onStop() else confirmStop = true },
-                modifier = Modifier.fillMaxWidth().height(88.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StopRed, contentColor = Color.White),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                modifier = Modifier.fillMaxWidth().height(104.dp),
+                base = StopRed,
+                contentColor = Color.White,
+                hazard = true,
+                corner = 14.dp,
+                depth = 7.dp,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("STOP", fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-                    Text("Ready to pick", fontSize = 14.sp)
+                    IndustrialLabel("Stop", fontSize = 36.sp)
+                    Text("Ready to pick", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
                 }
             }
             TextButton(onClick = { confirmDiscard = true }) {
@@ -454,27 +441,17 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
             SLOTS.forEach { slot ->
                 val mod = Modifier.weight(1f).height(56.dp)
                 val click = { onChange(parts.copy(slot = slot)) }
-                val shape = RoundedCornerShape(12.dp)
-                if (parts.slot == slot) {
-                    Button(
-                        onClick = click,
-                        modifier = mod,
-                        shape = shape,
-                        contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EtosBlue, contentColor = Color.White),
-                    ) {
-                        Text(slot, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = click,
-                        modifier = mod,
-                        shape = shape,
-                        contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EtosBlue),
-                    ) {
-                        Text(slot, fontSize = 18.sp)
-                    }
+                val selected = parts.slot == slot
+                IndustrialButton(
+                    onClick = click,
+                    modifier = mod,
+                    base = if (selected) EtosBlue else Steel,
+                    contentColor = if (selected) Color.White else Ink,
+                    rivets = false,
+                    corner = 8.dp,
+                    depth = if (selected) 2.dp else 5.dp,
+                ) {
+                    IndustrialLabel(slot, fontSize = 17.sp, shadowColor = if (selected) Color.Black else Color.White)
                 }
             }
         }
@@ -491,7 +468,7 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
 // ---------------------------------------------------------------- Shared pieces
 
 @Composable
-private fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -524,7 +501,7 @@ private fun TotalCard(
                     color = Muted,
                 )
                 if (extra != null) {
-                    Text(extra.text, style = MaterialTheme.typography.bodyMedium, color = ratingColor(extra.pct), fontWeight = FontWeight.Bold)
+                    RatingText(extra.text, extra.pct, fontSize = 14.sp)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -591,10 +568,13 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
 }
 
 @Composable
-private fun Header(title: String, onBack: () -> Unit) {
+internal fun ScreenHeader(title: String, onBack: () -> Unit) {
     PanelCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            TextButton(onClick = onBack) { Text("‹ Back", color = EtosBlue, fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+            IndustrialButton(onClick = onBack, modifier = Modifier.width(92.dp).height(44.dp), rivets = false, depth = 4.dp) {
+                IndustrialLabel("‹ Back", fontSize = 14.sp)
+            }
+            Spacer(Modifier.width(12.dp))
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
     }
@@ -613,7 +593,7 @@ private fun DaysScreen(
     val days = logs.groupBy { dayKey(it.startedAt) }.entries.toList()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
-        Header("Daily logs", onBack)
+        ScreenHeader("Daily logs", onBack)
         Spacer(Modifier.height(8.dp))
         if (days.isEmpty()) {
             PanelCard(Modifier.fillMaxWidth()) {
@@ -649,7 +629,7 @@ private fun DayScreen(
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
-        Header(dayLabel(key), onBack)
+        ScreenHeader(dayLabel(key), onBack)
         Spacer(Modifier.height(8.dp))
         TotalCard(title = "Shift total", entries = entries, extra = norm)
         Spacer(Modifier.height(8.dp))
@@ -703,13 +683,8 @@ private fun EditDialog(
 
 @Composable
 private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = EtosBlue),
-    ) {
-        Text(text, fontWeight = FontWeight.Bold)
+    IndustrialButton(onClick = onClick, modifier = modifier.height(54.dp)) {
+        IndustrialLabel(text, fontSize = 13.sp)
     }
 }
 
@@ -774,7 +749,7 @@ private fun NormScreen(
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        Header("Norm · ${dayLabel(key)}", onBack)
+        ScreenHeader("Norm · ${dayLabel(key)}", onBack)
         Spacer(Modifier.height(8.dp))
 
         // Your day
@@ -802,22 +777,21 @@ private fun NormScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    IndustrialButton(
                         onClick = { overtimeMin += OVERTIME_STEP_MIN; persist() },
-                        modifier = Modifier.weight(1f).height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RackOrange, contentColor = Color.White),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        base = RackOrange,
+                        contentColor = Color.White,
                     ) {
-                        Text("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontWeight = FontWeight.Bold)
+                        IndustrialLabel("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontSize = 15.sp)
                     }
                     if (overtimeMin > 0) {
-                        OutlinedButton(
+                        IndustrialButton(
                             onClick = { overtimeMin = (overtimeMin - OVERTIME_STEP_MIN).coerceAtLeast(0); persist() },
-                            modifier = Modifier.height(52.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = RackOrange),
+                            modifier = Modifier.width(64.dp).height(56.dp),
+                            rivets = false,
                         ) {
-                            Text("−", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            IndustrialLabel("−", fontSize = 22.sp)
                         }
                     }
                 }
@@ -832,13 +806,17 @@ private fun NormScreen(
                     Text("Shift must be longer than the breaks.", color = StopRed)
                 } else {
                     Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
-                    Text(
-                        if (itemCount > 0) formatPct(result.pct) else "—",
-                        fontSize = 56.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (itemCount == 0) Muted else ratingColor(result.pct),
-                    )
+                    if (itemCount > 0) {
+                        RatingText(
+                            formatPct(result.pct),
+                            result.pct,
+                            fontSize = 56.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    } else {
+                        Text("—", fontSize = 56.sp, fontWeight = FontWeight.Black, color = Muted)
+                    }
                     Text(
                         "100% = ${ceil(result.target).toInt()} items in ${formatHm(result.netMin)} working time",
                         textAlign = TextAlign.Center,
