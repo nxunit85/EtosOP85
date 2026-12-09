@@ -6,6 +6,7 @@ import android.hardware.SensorManager
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -58,6 +60,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -743,7 +748,13 @@ private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = 
 }
 
 @Composable
-private fun NumField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, big: Boolean = false) {
+private fun NumField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    big: Boolean = false,
+    onDone: (() -> Unit)? = null,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = { v -> onValueChange(v.filter { it.isDigit() }) },
@@ -756,6 +767,7 @@ private fun NumField(value: String, onValueChange: (String) -> Unit, modifier: M
             color = Ink,
         ),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
         modifier = modifier,
     )
 }
@@ -787,13 +799,47 @@ private fun NormScreen(
     onSaveNorm: (Norm) -> Unit,
     onBack: () -> Unit,
 ) {
+    // What you type is a draft until you press SAVE.
     var items by remember(key) { mutableStateOf(stats?.items?.takeIf { it > 0 }?.toString() ?: "") }
     var overtimeMin by remember(key) { mutableIntStateOf(stats?.overtimeMin ?: 0) }
     var showSettings by remember { mutableStateOf(false) }
-
-    fun persist() = onSave(DayStats(key, items.toIntOrNull() ?: 0, overtimeMin))
+    var confirmLeave by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
 
     val itemCount = items.toIntOrNull() ?: 0
+    val dirty = itemCount != (stats?.items ?: 0) || overtimeMin != (stats?.overtimeMin ?: 0)
+
+    fun save() {
+        onSave(DayStats(key, itemCount, overtimeMin))
+        focusManager.clearFocus()
+        keyboard?.hide()
+        Toast.makeText(context, "Saved: $itemCount items", Toast.LENGTH_SHORT).show()
+    }
+
+    fun leave() {
+        if (dirty) confirmLeave = true else onBack()
+    }
+
+    BackHandler(enabled = dirty) { confirmLeave = true }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Save changes?") },
+            text = { Text("You changed the items or overtime for this day but didn't save.") },
+            confirmButton = {
+                TextButton(onClick = { confirmLeave = false; save(); onBack() }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = StopRed) }
+                    TextButton(onClick = { confirmLeave = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+
     val result = computeNorm(norm, itemCount, overtimeMin, lostMs)
 
     Column(
@@ -803,14 +849,14 @@ private fun NormScreen(
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Norm · ${dayLabel(key)}", onBack)
+        ScreenHeader("Norm · ${dayLabel(key)}", ::leave)
         Spacer(Modifier.height(8.dp))
 
         // Your day
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Items picked", fontWeight = FontWeight.Medium)
-                NumField(items, { items = it.take(6); persist() }, Modifier.fillMaxWidth(), big = true)
+                NumField(items, { items = it.take(6) }, Modifier.fillMaxWidth(), big = true, onDone = ::save)
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -832,7 +878,7 @@ private fun NormScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IndustrialButton(
-                        onClick = { overtimeMin += OVERTIME_STEP_MIN; persist() },
+                        onClick = { overtimeMin += OVERTIME_STEP_MIN },
                         modifier = Modifier.weight(1f).height(56.dp),
                         base = RackOrange,
                         contentColor = Color.White,
@@ -841,7 +887,7 @@ private fun NormScreen(
                     }
                     if (overtimeMin > 0) {
                         IndustrialButton(
-                            onClick = { overtimeMin = (overtimeMin - OVERTIME_STEP_MIN).coerceAtLeast(0); persist() },
+                            onClick = { overtimeMin = (overtimeMin - OVERTIME_STEP_MIN).coerceAtLeast(0) },
                             modifier = Modifier.width(64.dp).height(56.dp),
                             rivets = false,
                         ) {
@@ -849,6 +895,28 @@ private fun NormScreen(
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                IndustrialButton(
+                    onClick = ::save,
+                    modifier = Modifier.fillMaxWidth().height(64.dp),
+                    base = if (dirty) OkGreen else Gunmetal,
+                    contentColor = if (dirty) Color.White else HazardYellow,
+                    depth = 6.dp,
+                ) {
+                    IndustrialLabel(if (dirty) "Save" else "Saved ✓", fontSize = 22.sp)
+                }
+                Text(
+                    when {
+                        dirty -> "Not saved yet. Press SAVE (or ✓ on the keyboard)."
+                        stats != null && stats.items > 0 -> "Saved: ${stats.items} items" +
+                            (if (stats.overtimeMin > 0) " · +${formatHm(stats.overtimeMin)} overtime" else "")
+                        else -> "Nothing saved for this day yet."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (dirty) RackOrange else Muted,
+                    fontWeight = if (dirty) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -938,25 +1006,50 @@ private fun NormScreen(
                     var nItems by remember { mutableStateOf(norm.items.toString()) }
                     var nShift by remember { mutableIntStateOf(norm.shiftMin) }
                     var nBreak by remember { mutableIntStateOf(norm.breakMin) }
-                    fun saveNorm() {
-                        val i = nItems.toIntOrNull() ?: return
-                        if (i > 0 && nShift > nBreak) onSaveNorm(Norm(i, nShift, nBreak))
-                    }
+                    val draftItems = nItems.toIntOrNull() ?: 0
+                    val draft = Norm(draftItems, nShift, nBreak)
+                    val valid = draftItems > 0 && nShift > nBreak
+                    val normDirty = draft != norm
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Items for 100%", Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        NumField(nItems, { nItems = it.take(6); saveNorm() }, Modifier.width(120.dp))
+                        NumField(nItems, { nItems = it.take(6) }, Modifier.width(120.dp))
                     }
                     Spacer(Modifier.height(6.dp))
-                    HmField("Norm shift", norm.shiftMin, "normShift") { nShift = it; saveNorm() }
+                    HmField("Norm shift", norm.shiftMin, "normShift") { nShift = it }
                     Spacer(Modifier.height(6.dp))
-                    HmField("Norm breaks", norm.breakMin, "normBreak") { nBreak = it; saveNorm() }
+                    HmField("Norm breaks", norm.breakMin, "normBreak") { nBreak = it }
                     Text(
-                        "= ${formatOne(norm.perHour)} items per working hour",
-                        color = EtosBlue,
+                        if (valid) "= ${formatOne(draft.perHour)} items per working hour"
+                        else "Items must be above 0 and the shift longer than the breaks",
+                        color = if (valid) EtosBlue else StopRed,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
                     )
+                    IndustrialButton(
+                        onClick = {
+                            if (valid) {
+                                onSaveNorm(draft)
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                Toast.makeText(context, "Norm saved", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        base = if (normDirty && valid) OkGreen else Gunmetal,
+                        contentColor = if (normDirty && valid) Color.White else HazardYellow,
+                    ) {
+                        IndustrialLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 18.sp)
+                    }
+                    if (normDirty) {
+                        Text(
+                            "Not saved yet",
+                            color = RackOrange,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
         }
