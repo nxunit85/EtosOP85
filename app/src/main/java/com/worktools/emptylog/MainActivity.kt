@@ -1,13 +1,21 @@
 package com.worktools.emptylog
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,19 +26,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -52,17 +64,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
+// Colours taken from the warehouse background: blue racks, orange beams.
+private val EtosBlue = Color(0xFF1E4FA3)
+private val RackOrange = Color(0xFFE8641E)
+private val StopRed = Color(0xFFD84315)
+private val OkGreen = Color(0xFF2E7D32)
+private val Ink = Color(0xFF111111)
+private val Muted = Color(0xFF5F6368)
+private val Panel = Color.White.copy(alpha = 0.92f)
+
+private val EtosColors = lightColorScheme(
+    primary = EtosBlue,
+    onPrimary = Color.White,
+    secondary = RackOrange,
+    onSecondary = Color.White,
+    onSurface = Ink,
+    onBackground = Ink,
+)
+
+/** Part of the screen height kept free at the top so the logo on the background stays visible. */
+private const val LOGO_SPACE = 0.31f
+
 class MainActivity : ComponentActivity() {
+
+    private val showJoke = mutableStateOf(false)
+    private val shakeDetector = ShakeDetector { showJoke.value = true }
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val db = LogDb(applicationContext)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            MaterialTheme(colorScheme = EtosColors) {
+                Box(Modifier.fillMaxSize()) {
                     EmptyLogApp(db)
+                    if (showJoke.value) JokeOverlay(onDismiss = { showJoke.value = false })
                 }
             }
         }
+    }
+
+    // Only listen for shakes while the app is on screen (saves battery).
+    override fun onResume() {
+        super.onResume()
+        accelerometer?.let { sensorManager?.registerListener(shakeDetector, it, SensorManager.SENSOR_DELAY_UI) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(shakeDetector)
     }
 }
 
@@ -71,9 +124,6 @@ private sealed class Screen {
     object Days : Screen()
     data class Day(val key: String) : Screen()
 }
-
-private val StartGreen = Color(0xFF2E7D32)
-private val StopRed = Color(0xFFC62828)
 
 @Composable
 fun EmptyLogApp(db: LogDb) {
@@ -91,28 +141,44 @@ fun EmptyLogApp(db: LogDb) {
         screen = if (screen is Screen.Day) Screen.Days else Screen.Main
     }
 
-    when (val s = screen) {
-        Screen.Main -> MainScreen(
-            open = open,
-            logs = logs,
-            onStart = { db.start(System.currentTimeMillis()); reload() },
-            onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
-            onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
-            onDiscard = { open?.let { db.delete(it.id) }; reload() },
-            onOpenDays = { screen = Screen.Days },
-            onEdit = { editing = it },
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            painter = painterResource(R.drawable.bg_main),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
         )
-        Screen.Days -> DaysScreen(
-            logs = logs,
-            onBack = { screen = Screen.Main },
-            onOpenDay = { screen = Screen.Day(it) },
-        )
-        is Screen.Day -> DayScreen(
-            key = s.key,
-            entries = logs.filter { dayKey(it.startedAt) == s.key }.sortedBy { it.startedAt },
-            onBack = { screen = Screen.Days },
-            onEdit = { editing = it },
-        )
+
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val logoSpace = maxHeight * LOGO_SPACE
+            when (val s = screen) {
+                Screen.Main -> MainScreen(
+                    logoSpace = logoSpace.value,
+                    open = open,
+                    logs = logs,
+                    onStart = { db.start(System.currentTimeMillis()); reload() },
+                    onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
+                    onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
+                    onDiscard = { open?.let { db.delete(it.id) }; reload() },
+                    onOpenDays = { screen = Screen.Days },
+                    onEdit = { editing = it },
+                )
+                Screen.Days -> DaysScreen(
+                    logoSpace = logoSpace.value,
+                    logs = logs,
+                    onBack = { screen = Screen.Main },
+                    onOpenDay = { screen = Screen.Day(it) },
+                )
+                is Screen.Day -> DayScreen(
+                    logoSpace = logoSpace.value,
+                    key = s.key,
+                    entries = logs.filter { dayKey(it.startedAt) == s.key }.sortedBy { it.startedAt },
+                    onBack = { screen = Screen.Days },
+                    onEdit = { editing = it },
+                )
+            }
+        }
     }
 
     editing?.let { entry ->
@@ -125,10 +191,35 @@ fun EmptyLogApp(db: LogDb) {
     }
 }
 
+// ---------------------------------------------------------------- Shake joke
+
+@Composable
+private fun JokeOverlay(onDismiss: () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.shake_joke),
+            contentDescription = "Still chatting?",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+        )
+    }
+}
+
 // ---------------------------------------------------------------- Main screen
 
 @Composable
 private fun MainScreen(
+    logoSpace: Float,
     open: LogEntry?,
     logs: List<LogEntry>,
     onStart: () -> Unit,
@@ -143,30 +234,51 @@ private fun MainScreen(
 
     if (open != null) {
         // Timer running: scrollable so STOP stays reachable while the keyboard is open.
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
+            Spacer(Modifier.height(logoSpace.dp))
             RunningPanel(open, onLocationChange, onStop, onDiscard)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             TotalCard(title = "Today", entries = today, onClick = onOpenDays)
+            Spacer(Modifier.height(16.dp))
         }
         return
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(logoSpace.dp))
         Button(
             onClick = onStart,
-            modifier = Modifier.fillMaxWidth().height(120.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = StartGreen),
+            modifier = Modifier.fillMaxWidth().height(112.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = EtosBlue, contentColor = Color.White),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
         ) {
-            Text("START", fontSize = 36.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("START", fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                Text("Empty location - PR requested", fontSize = 14.sp)
+            }
         }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         TotalCard(title = "Today", entries = today, onClick = onOpenDays)
         Spacer(Modifier.height(8.dp))
-        LogList(today, onEdit, Modifier.weight(1f))
-        TextButton(onClick = onOpenDays, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("All days")
+        PanelCard(Modifier.fillMaxWidth().weight(1f)) {
+            LogList(today, onEdit, Modifier.fillMaxSize())
         }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = onOpenDays,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = EtosBlue),
+        ) {
+            Text("All days", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -188,15 +300,23 @@ private fun RunningPanel(
     var confirmStop by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
-    Card(Modifier.fillMaxWidth()) {
+    PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Waiting since ${formatTime(entry.startedAt)}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "LOCATION EMPTY FOR",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                color = RackOrange,
+            )
             Text(
                 formatDuration(now - entry.startedAt),
                 fontSize = 56.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
+                color = Ink,
             )
+            Text("since ${formatTime(entry.startedAt)}", fontSize = 13.sp, color = Muted)
             Spacer(Modifier.height(12.dp))
             LocationInput(
                 parts = parts,
@@ -209,13 +329,18 @@ private fun RunningPanel(
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = { if (isValidLocation(parts.asString())) onStop() else confirmStop = true },
-                modifier = Modifier.fillMaxWidth().height(96.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StopRed),
+                modifier = Modifier.fillMaxWidth().height(88.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = StopRed, contentColor = Color.White),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
             ) {
-                Text("STOP", fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("STOP", fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Text("Ready to pick", fontSize = 14.sp)
+                }
             }
             TextButton(onClick = { confirmDiscard = true }) {
-                Text("Discard (started by mistake)")
+                Text("Discard (started by mistake)", color = Muted)
             }
         }
     }
@@ -263,7 +388,7 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
             }
         }
     }
-    val big = TextStyle(fontSize = 24.sp, fontFamily = FontFamily.Monospace)
+    val big = TextStyle(fontSize = 24.sp, fontFamily = FontFamily.Monospace, color = Ink)
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -276,7 +401,7 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
-            Text(" - ", fontSize = 24.sp)
+            Text(" - ", fontSize = 24.sp, color = Ink)
             OutlinedTextField(
                 value = parts.position,
                 onValueChange = { v -> onChange(parts.copy(position = v.filter { it.isDigit() }.take(4))) },
@@ -292,12 +417,25 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
             SLOTS.forEach { slot ->
                 val mod = Modifier.weight(1f).height(56.dp)
                 val click = { onChange(parts.copy(slot = slot)) }
+                val shape = RoundedCornerShape(12.dp)
                 if (parts.slot == slot) {
-                    Button(onClick = click, modifier = mod, contentPadding = PaddingValues(0.dp)) {
+                    Button(
+                        onClick = click,
+                        modifier = mod,
+                        shape = shape,
+                        contentPadding = PaddingValues(0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = EtosBlue, contentColor = Color.White),
+                    ) {
                         Text(slot, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                 } else {
-                    OutlinedButton(onClick = click, modifier = mod, contentPadding = PaddingValues(0.dp)) {
+                    OutlinedButton(
+                        onClick = click,
+                        modifier = mod,
+                        shape = shape,
+                        contentPadding = PaddingValues(0.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EtosBlue),
+                    ) {
                         Text(slot, fontSize = 18.sp)
                     }
                 }
@@ -308,7 +446,7 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
         Text(
             if (isValidLocation(loc)) "Location: $loc" else "Enter aisle, position and slot",
             style = MaterialTheme.typography.bodyMedium,
-            color = if (isValidLocation(loc)) StartGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isValidLocation(loc)) OkGreen else Muted,
         )
     }
 }
@@ -316,29 +454,42 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
 // ---------------------------------------------------------------- Shared pieces
 
 @Composable
+private fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun TotalCard(title: String, entries: List<LogEntry>, onClick: (() -> Unit)? = null) {
     val total = entries.sumOf { it.durationMs }
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Card(Modifier.fillMaxWidth().then(clickMod)) {
+    PanelCard(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
+            clickMod.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                     if (entries.size == 1) "1 empty location" else "${entries.size} empty locations",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = Muted,
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("Time lost", style = MaterialTheme.typography.bodySmall)
+                Text("Time lost", style = MaterialTheme.typography.bodySmall, color = Muted)
                 Text(
                     formatDuration(total),
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    color = if (total > 0) RackOrange else Ink,
                 )
             }
         }
@@ -348,15 +499,15 @@ private fun TotalCard(title: String, entries: List<LogEntry>, onClick: (() -> Un
 @Composable
 private fun LogList(entries: List<LogEntry>, onEdit: (LogEntry) -> Unit, modifier: Modifier = Modifier) {
     if (entries.isEmpty()) {
-        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text("No empty locations logged yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+            Text("No empty locations logged yet", color = Muted)
         }
         return
     }
     LazyColumn(modifier.fillMaxWidth()) {
         items(entries, key = { it.id }) { e ->
             LogRow(e, onEdit)
-            HorizontalDivider()
+            HorizontalDivider(color = Color(0x22000000))
         }
     }
 }
@@ -364,45 +515,65 @@ private fun LogList(entries: List<LogEntry>, onEdit: (LogEntry) -> Unit, modifie
 @Composable
 private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onEdit(e) }.padding(vertical = 12.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().clickable { onEdit(e) }.padding(vertical = 12.dp, horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             when {
                 isValidLocation(e.location) ->
-                    Text(e.location, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                    Text(
+                        e.location,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = EtosBlue,
+                    )
                 e.location.isBlank() ->
                     Text("No location", style = MaterialTheme.typography.titleMedium, color = StopRed)
                 else ->
                     Text("${e.location} ?", style = MaterialTheme.typography.titleMedium, color = StopRed)
             }
             val end = e.stoppedAt?.let { formatTime(it) } ?: "…"
-            Text("${formatTime(e.startedAt)} → $end", style = MaterialTheme.typography.bodySmall)
+            Text("${formatTime(e.startedAt)} → $end", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        Text(formatDuration(e.durationMs), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+        Text(
+            formatDuration(e.durationMs),
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
 @Composable
 private fun Header(title: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBack) { Text("‹ Back") }
-        Text(title, style = MaterialTheme.typography.titleLarge)
+    PanelCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            TextButton(onClick = onBack) { Text("‹ Back", color = EtosBlue, fontWeight = FontWeight.Bold) }
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 // ---------------------------------------------------------------- Daily stack
 
 @Composable
-private fun DaysScreen(logs: List<LogEntry>, onBack: () -> Unit, onOpenDay: (String) -> Unit) {
+private fun DaysScreen(logoSpace: Float, logs: List<LogEntry>, onBack: () -> Unit, onOpenDay: (String) -> Unit) {
     val days = logs.groupBy { dayKey(it.startedAt) }.entries.toList()
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(logoSpace.dp))
         Header("Daily logs", onBack)
         Spacer(Modifier.height(8.dp))
         if (days.isEmpty()) {
-            Text("Nothing logged yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PanelCard(Modifier.fillMaxWidth()) {
+                Text("Nothing logged yet", color = Muted, modifier = Modifier.padding(16.dp))
+            }
         }
-        LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
+        ) {
             items(days, key = { it.key }) { day ->
                 TotalCard(title = dayLabel(day.key), entries = day.value, onClick = { onOpenDay(day.key) })
             }
@@ -411,13 +582,23 @@ private fun DaysScreen(logs: List<LogEntry>, onBack: () -> Unit, onOpenDay: (Str
 }
 
 @Composable
-private fun DayScreen(key: String, entries: List<LogEntry>, onBack: () -> Unit, onEdit: (LogEntry) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+private fun DayScreen(
+    logoSpace: Float,
+    key: String,
+    entries: List<LogEntry>,
+    onBack: () -> Unit,
+    onEdit: (LogEntry) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(logoSpace.dp))
         Header(dayLabel(key), onBack)
         Spacer(Modifier.height(8.dp))
         TotalCard(title = "Shift total", entries = entries)
         Spacer(Modifier.height(8.dp))
-        LogList(entries, onEdit, Modifier.weight(1f))
+        PanelCard(Modifier.fillMaxWidth().weight(1f)) {
+            LogList(entries, onEdit, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
