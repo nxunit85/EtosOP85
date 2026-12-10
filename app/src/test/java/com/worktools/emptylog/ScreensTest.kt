@@ -107,7 +107,7 @@ class ScreensTest {
     @Test
     fun burst() = frame {
         Box(Modifier.fillMaxSize()) {
-            BurstOverlay("LOGGED!", "+12:34", HotPink, 7L, onDone = {})
+            BurstOverlay("LOGGED!", "+12:34", MidViolet, 7L, onDone = {})
         }
     }
 
