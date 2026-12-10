@@ -80,27 +80,25 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // ================================================================ Palette
-// Street-art neons on top of the cel-shaded warehouse.
+// Every colour is sampled from the cel-shaded warehouse background, so the UI sits in the picture.
 
-internal val Lime = Color(0xFFB6FF00)
-internal val HotPink = Color(0xFFFF2E88)
-internal val Cyan = Color(0xFF00E5FF)
-internal val Violet = Color(0xFF6B3BFF)
-internal val EtosBlue = Color(0xFF2456E0)
-internal val RackOrange = Color(0xFFFF7A00)
-internal val StopRed = Color(0xFFFF2D3A)
-internal val OkGreen = Color(0xFF1DB954)
-internal val Ink = Color(0xFF15101A)
-internal val Muted = Color(0xFF5E5868)
-internal val Panel = Color(0xFFFFFDF7)
-internal val Gunmetal = Color(0xFF141414)      // black plate
-internal val HazardYellow = Color(0xFFFFE600)  // neon yellow
-internal val Steel = Color(0xFFF2F0EA)
+internal val Ink = Color(0xFF1E1530)          // the background's ink lines and darkest shadow
+internal val DeepViolet = Color(0xFF2E1E4A)   // ceiling shadow
+internal val MidViolet = Color(0xFF5C4E96)    // ceiling mid-tone
+internal val Lavender = Color(0xFF9CA0D6)     // ceiling light
+internal val PaleLavender = Color(0xFFDEE0F4) // floor / walls
+internal val Paper = Color(0xFFFAFCFF)        // highlights
+internal val RackBlue = Color(0xFF0043BF)     // rack uprights
+internal val BeamRed = Color(0xFFF23200)      // rack beams
+internal val Amber = Color(0xFFFF9E00)        // floor bollards
+internal val Peach = Color(0xFFF3A674)        // lit boxes
+internal val Muted = Color(0xFF514A62)
+internal val OkGreen = Color(0xFF2E9E5B)      // only for ratings (90%+)
 
 internal val EtosColors = lightColorScheme(
-    primary = HotPink,
+    primary = RackBlue,
     onPrimary = Color.White,
-    secondary = RackOrange,
+    secondary = Amber,
     onSecondary = Color.White,
     onSurface = Ink,
     onBackground = Ink,
@@ -122,8 +120,8 @@ internal val CelTypography = Typography(
 /** Rating colours: 90%+ green, 75–90% orange, below 75% red. Above 100% is drawn as a rainbow. */
 internal fun ratingColor(pct: Double): Color = when {
     pct >= 90.0 -> OkGreen
-    pct >= 75.0 -> RackOrange
-    else -> StopRed
+    pct >= 75.0 -> Amber
+    else -> BeamRed
 }
 
 // ================================================================ Cel text
@@ -156,11 +154,11 @@ internal fun CelText(
     Box(modifier) {
         if (shadow > 0.dp) {
             Box(Modifier.offset(x = shadow * 0.6f, y = shadow)) {
-                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Color.Black, drawStyle = stroke))
-                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Color.Black))
+                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink, drawStyle = stroke))
+                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink))
             }
         }
-        Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Color.Black, drawStyle = stroke))
+        Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink, drawStyle = stroke))
         Text(
             text,
             maxLines = 1,
@@ -179,8 +177,8 @@ internal fun CelLabel(text: String, fontSize: TextUnit = 18.sp) {
 // ================================================================ Rating (rainbow above 100%)
 
 private val RainbowColors = listOf(
-    Color(0xFFFF2D3A), Color(0xFFFF9800), Color(0xFFFFE600), Color(0xFF1DB954),
-    Color(0xFF00B8FF), Color(0xFF8E3BFF), Color(0xFFFF2D3A),
+    BeamRed, Amber, Color(0xFFFFD84A), OkGreen,
+    RackBlue, MidViolet, BeamRed,
 )
 
 @Composable
@@ -281,11 +279,9 @@ internal fun Modifier.idleWobble(): Modifier = composed {
         label = "wobblePhase",
     )
     graphicsLayer {
-        val s = sin(a * 2f * PI.toFloat())
-        val b = sin(a * 4f * PI.toFloat())
-        rotationZ = s * 1.3f
-        scaleX = 1f + 0.018f * b
-        scaleY = 1f + 0.018f * b
+                val b = sin(a * 4f * PI.toFloat())
+        scaleX = 1f + 0.02f * b
+        scaleY = 1f + 0.02f * b
     }
 }
 
@@ -300,10 +296,10 @@ internal fun Modifier.idleWobble(): Modifier = composed {
 internal fun CelButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    base: Color = Gunmetal,
-    contentColor: Color = HazardYellow,
+    base: Color = DeepViolet,
+    contentColor: Color = PaleLavender,
     loud: Boolean = false,
-    accent: Color = Lime,
+    accent: Color = MidViolet,
     depth: Dp = 5.dp,
     slant: Dp = 9.dp,
     content: @Composable () -> Unit,
@@ -370,7 +366,7 @@ private fun DrawScope.drawCelPlate(
     }
 
     // Solid ink drop shadow.
-    drawPath(plate(sx, sy), Color.Black)
+    drawPath(plate(sx, sy), Ink)
 
     val ox = sx * press
     val oy = sy * press
@@ -378,7 +374,7 @@ private fun DrawScope.drawCelPlate(
     clipPath(face) {
         drawRect(base, topLeft = Offset(ox, oy), size = Size(w, h))
         // Cel shadow band: hard edge, no gradient.
-        drawRect(lerp(base, Color.Black, 0.3f), topLeft = Offset(ox, oy + h * 0.64f), size = Size(w, h * 0.36f))
+        drawRect(lerp(base, Ink, 0.3f), topLeft = Offset(ox, oy + h * 0.64f), size = Size(w, h * 0.36f))
         // Highlight stripe + glint.
         drawRect(lerp(base, Color.White, 0.32f), topLeft = Offset(ox, oy + h * 0.1f), size = Size(w, h * 0.1f))
         val g = Path().apply {
@@ -409,7 +405,7 @@ private fun DrawScope.drawCelPlate(
             }
         }
     }
-    drawPath(face, Color.Black, style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round))
+    drawPath(face, Ink, style = Stroke(width = 3.5.dp.toPx(), join = StrokeJoin.Round))
 }
 
 // ================================================================ Panels
@@ -427,8 +423,8 @@ internal fun PanelCard(
             .drawBehind {
                 val s = 5.dp.toPx()
                 val r = CornerRadius(7.dp.toPx())
-                drawRoundRect(Color.Black, topLeft = Offset(s * 0.8f, s * 1.1f), size = size, cornerRadius = r)
-                drawRoundRect(Panel, size = size, cornerRadius = r)
+                drawRoundRect(Ink, topLeft = Offset(s * 0.8f, s * 1.1f), size = size, cornerRadius = r)
+                drawRoundRect(Paper, size = size, cornerRadius = r)
                 // halftone texture in the bottom-right corner
                 val step = 7.dp.toPx()
                 val reach = 90.dp.toPx()
@@ -438,12 +434,12 @@ internal fun PanelCard(
                     while (y > size.height - reach) {
                         val d = ((size.width - x) + (size.height - y)) / reach
                         val rad = step * 0.32f * (1f - d)
-                        if (rad > 0.5f) drawCircle(Color(0x1F6B3BFF), rad, Offset(x, y))
+                        if (rad > 0.5f) drawCircle(Lavender.copy(alpha = 0.35f), rad, Offset(x, y))
                         y -= step
                     }
                     x -= step
                 }
-                drawRoundRect(Color.Black, size = size, cornerRadius = r, style = Stroke(3.dp.toPx()))
+                drawRoundRect(Ink, size = size, cornerRadius = r, style = Stroke(3.5.dp.toPx()))
             },
     ) {
         CompositionLocalProvider(LocalContentColor provides Ink) { content() }
@@ -472,20 +468,20 @@ internal fun ScreenHeader(title: String, onBack: () -> Unit) {
                         lineTo(dx, dy + size.height - s)
                         close()
                     }
-                    drawPath(banner(s, s), Color.Black)
+                    drawPath(banner(s, s), Ink)
                     val b = banner(0f, 0f)
-                    drawPath(b, HotPink)
+                    drawPath(b, MidViolet)
                     clipPath(b) {
-                        drawRect(lerp(HotPink, Color.Black, 0.25f), topLeft = Offset(0f, size.height * 0.62f))
+                        drawRect(lerp(MidViolet, Ink, 0.3f), topLeft = Offset(0f, size.height * 0.62f))
                     }
-                    drawPath(b, Color.Black, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+                    drawPath(b, Ink, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
                 },
             contentAlignment = Alignment.Center,
         ) {
             CelText(
                 title,
                 fontSize = if (title.length > 14) 19.sp else 26.sp,
-                color = Color.White,
+                color = Paper,
                 fontFamily = Graffiti,
                 outline = 2.dp,
                 shadow = 3.dp,
@@ -498,7 +494,7 @@ internal fun ScreenHeader(title: String, onBack: () -> Unit) {
 
 // ================================================================ Paint-splat burst
 
-private val SplatColors = listOf(Lime, HotPink, Cyan, HazardYellow, Violet, RackOrange)
+private val SplatColors = listOf(Amber, RackBlue, BeamRed, MidViolet, Lavender, Peach)
 
 /**
  * Full-screen paint splat with a sticker message (after START / STOP). Doesn't block touches.
@@ -528,9 +524,9 @@ internal fun BurstOverlay(title: String, subtitle: String?, color: Color, seed: 
                 val r = (10 + (i * 7) % 18).dp.toPx() * v.coerceAtMost(1.1f)
                 val pos = c + Offset(cos(ang) * dist, sin(ang) * dist)
                 val col = SplatColors[(i + (seed % 6).toInt()) % SplatColors.size]
-                drawCircle(Color.Black, r, pos + Offset(3.dp.toPx(), 4.dp.toPx()))
+                drawCircle(Ink, r, pos + Offset(3.dp.toPx(), 4.dp.toPx()))
                 drawCircle(col, r, pos)
-                drawCircle(Color.Black, r, pos, style = outline)
+                drawCircle(Ink, r, pos, style = outline)
             }
             // main splat: big blob with lumps
             val main = maxR * 0.42f * v
@@ -538,9 +534,9 @@ internal fun BurstOverlay(title: String, subtitle: String?, color: Color, seed: 
                 for (k in 0 until 8) {
                     val a = k * (PI.toFloat() / 4f) + 0.3f
                     val lump = c + Offset(cos(a) * main * 0.8f, sin(a) * main * 0.8f)
-                    drawCircle(Color.Black, main * 0.42f, lump + Offset(4.dp.toPx(), 5.dp.toPx()))
+                    drawCircle(Ink, main * 0.42f, lump + Offset(4.dp.toPx(), 5.dp.toPx()))
                 }
-                drawCircle(Color.Black, main, c + Offset(4.dp.toPx(), 5.dp.toPx()))
+                drawCircle(Ink, main, c + Offset(4.dp.toPx(), 5.dp.toPx()))
                 for (k in 0 until 8) {
                     val a = k * (PI.toFloat() / 4f) + 0.3f
                     val lump = c + Offset(cos(a) * main * 0.8f, sin(a) * main * 0.8f)
@@ -558,10 +554,10 @@ internal fun BurstOverlay(title: String, subtitle: String?, color: Color, seed: 
             },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CelText(title, fontSize = 64.sp, color = Color.White, outline = 3.dp, shadow = 6.dp)
+            CelText(title, fontSize = 64.sp, color = Paper, outline = 3.dp, shadow = 6.dp)
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
-                CelText(subtitle, fontSize = 30.sp, color = HazardYellow, outline = 2.5.dp, shadow = 4.dp)
+                CelText(subtitle, fontSize = 30.sp, color = Amber, outline = 2.5.dp, shadow = 4.dp)
             }
         }
     }

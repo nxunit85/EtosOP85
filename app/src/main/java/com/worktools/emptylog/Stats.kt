@@ -143,7 +143,7 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
 
 @Composable
 private fun SectionTitle(text: String) {
-    CelText(text.uppercase(), fontSize = 22.sp, color = HotPink, outline = 1.5.dp, shadow = 2.dp)
+    CelText(text.uppercase(), fontSize = 22.sp, color = MidViolet, outline = 1.5.dp, shadow = 2.dp)
     Spacer(Modifier.height(6.dp))
 }
 
@@ -253,7 +253,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Empty locations")
                 StatRow("Empty locations logged", data.emptyCount.toString())
-                StatRow("Total time lost", formatDuration(data.lostMs), if (data.lostMs > 0) RackOrange else Ink)
+                StatRow("Total time lost", formatDuration(data.lostMs), if (data.lostMs > 0) Amber else Ink)
                 StatRow("≈ Items lost at norm pace", data.lostItems.roundToInt().toString())
                 data.avgWaitMs?.let { StatRow("Average wait per PR", formatDuration(it)) }
                 if (data.daysWithWaits > 0) {
@@ -273,7 +273,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp)) {
                     SectionTitle("Most often empty")
                     data.topLocations.forEach {
-                        StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}", EtosBlue)
+                        StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}", RackBlue)
                     }
                     if (data.topAisles.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))

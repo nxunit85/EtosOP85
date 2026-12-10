@@ -122,7 +122,7 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
                     Text(
                         c.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (c.highlight) HotPink else Ink,
+                        color = if (c.highlight) RackBlue else Ink,
                     )
                     if (c.about.isNotEmpty()) {
                         Text(c.about, style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -142,11 +142,11 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
                                 onClick = { runAction(context, a) },
                                 modifier = Modifier.weight(1f).height(48.dp),
                                 base = when (a.kind) {
-                                    ActionKind.CALL -> OkGreen
-                                    ActionKind.EMAIL -> EtosBlue
-                                    ActionKind.WEB -> Gunmetal
+                                    ActionKind.CALL -> RackBlue
+                                    ActionKind.EMAIL -> MidViolet
+                                    ActionKind.WEB -> DeepViolet
                                 },
-                                contentColor = if (a.kind == ActionKind.WEB) HazardYellow else Color.White,
+                                contentColor = Paper,
                                 depth = 4.dp,
                             ) {
                                 CelLabel(a.label, fontSize = 19.sp)

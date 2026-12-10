@@ -241,14 +241,14 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                         val now = System.currentTimeMillis()
                         db.start(now)
                         reload()
-                        burst = Burst("GO!", "Timer running", Lime, now)
+                        burst = Burst("GO!", "Timer running", RackBlue, now)
                     },
                     onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
                     onStop = {
                         val now = System.currentTimeMillis()
                         open?.let {
                             db.stop(it.id, now)
-                            burst = Burst("LOGGED!", "+" + formatDuration(now - it.startedAt), HotPink, now)
+                            burst = Burst("LOGGED!", "+" + formatDuration(now - it.startedAt), MidViolet, now)
                         }
                         reload()
                     },
@@ -397,10 +397,10 @@ internal fun MainScreen(
         CelButton(
             onClick = onStart,
             modifier = Modifier.fillMaxWidth().height(128.dp).idleWobble(),
-            base = Gunmetal,
-            contentColor = Lime,
+            base = DeepViolet,
+            contentColor = Amber,
             loud = true,
-            accent = Lime,
+            accent = MidViolet,
             depth = 8.dp,
             slant = 16.dp,
         ) {
@@ -449,8 +449,8 @@ private fun RunningPanel(
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CelText("LOCATION EMPTY FOR", fontSize = 22.sp, color = HotPink, outline = 1.5.dp, shadow = 2.dp)
-            RollingText(formatDuration(now - entry.startedAt), fontSize = 66.sp, color = Lime)
+            CelText("LOCATION EMPTY FOR", fontSize = 22.sp, color = MidViolet, outline = 1.5.dp, shadow = 2.dp)
+            RollingText(formatDuration(now - entry.startedAt), fontSize = 66.sp, color = Amber)
             Text("since ${formatTime(entry.startedAt)}", fontSize = 13.sp, color = Muted)
             Spacer(Modifier.height(12.dp))
             LocationInput(
@@ -465,10 +465,10 @@ private fun RunningPanel(
             CelButton(
                 onClick = { if (isValidLocation(parts.asString())) onStop() else confirmStop = true },
                 modifier = Modifier.fillMaxWidth().height(104.dp),
-                base = StopRed,
+                base = BeamRed,
                 contentColor = Color.White,
                 loud = true,
-                accent = HazardYellow,
+                accent = Amber,
                 depth = 8.dp,
                 slant = 16.dp,
             ) {
@@ -503,7 +503,7 @@ private fun RunningPanel(
             text = { Text("It will not be counted in the daily total.") },
             confirmButton = {
                 TextButton(onClick = { confirmDiscard = false; onDiscard() }) {
-                    Text("Discard", color = StopRed)
+                    Text("Discard", color = BeamRed)
                 }
             },
             dismissButton = {
@@ -559,8 +559,8 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
                 CelButton(
                     onClick = click,
                     modifier = mod,
-                    base = if (selected) HotPink else Steel,
-                    contentColor = if (selected) Color.White else Ink,
+                    base = if (selected) RackBlue else PaleLavender,
+                    contentColor = if (selected) Paper else Ink,
                     depth = if (selected) 2.dp else 5.dp,
                     slant = 5.dp,
                 ) {
@@ -611,7 +611,7 @@ private fun TotalCard(
                 CelText(
                     formatDuration(total),
                     fontSize = 32.sp,
-                    color = if (total > 0) RackOrange else Color.White,
+                    color = if (total > 0) Amber else PaleLavender,
                     outline = 2.dp,
                     shadow = 3.dp,
                 )
@@ -645,11 +645,11 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
         Column(Modifier.weight(1f)) {
             when {
                 isValidLocation(e.location) ->
-                    Text(e.location, style = MaterialTheme.typography.titleMedium, color = EtosBlue)
+                    Text(e.location, style = MaterialTheme.typography.titleMedium, color = RackBlue)
                 e.location.isBlank() ->
-                    Text("No location", style = MaterialTheme.typography.titleMedium, color = StopRed)
+                    Text("No location", style = MaterialTheme.typography.titleMedium, color = BeamRed)
                 else ->
-                    Text("${e.location} ?", style = MaterialTheme.typography.titleMedium, color = StopRed)
+                    Text("${e.location} ?", style = MaterialTheme.typography.titleMedium, color = BeamRed)
             }
             val end = e.stoppedAt?.let { formatTime(it) } ?: "…"
             Text("${formatTime(e.startedAt)} → $end", style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -749,7 +749,7 @@ private fun EditDialog(
         dismissButton = {
             Row {
                 TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
-                    Text(if (confirmDelete) "Tap again to delete" else "Delete", color = StopRed)
+                    Text(if (confirmDelete) "Tap again to delete" else "Delete", color = BeamRed)
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
@@ -852,7 +852,7 @@ internal fun NormScreen(
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = StopRed) }
+                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = BeamRed) }
                     TextButton(onClick = { confirmLeave = false }) { Text("Cancel") }
                 }
             },
@@ -899,8 +899,8 @@ internal fun NormScreen(
                     CelButton(
                         onClick = { overtimeMin += OVERTIME_STEP_MIN },
                         modifier = Modifier.weight(1f).height(56.dp),
-                        base = RackOrange,
-                        contentColor = Color.White,
+                        base = Amber,
+                        contentColor = Ink,
                     ) {
                         CelLabel("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontSize = 22.sp)
                     }
@@ -917,8 +917,8 @@ internal fun NormScreen(
                 CelButton(
                     onClick = ::save,
                     modifier = Modifier.fillMaxWidth().height(64.dp),
-                    base = if (dirty) OkGreen else Gunmetal,
-                    contentColor = if (dirty) Color.White else HazardYellow,
+                    base = if (dirty) RackBlue else DeepViolet,
+                    contentColor = if (dirty) Paper else PaleLavender,
                     depth = 6.dp,
                 ) {
                     CelLabel(if (dirty) "Save" else "Saved ✓", fontSize = 32.sp)
@@ -931,7 +931,7 @@ internal fun NormScreen(
                         else -> "Nothing saved for this day yet."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (dirty) RackOrange else Muted,
+                    color = if (dirty) Amber else Muted,
                     fontWeight = if (dirty) FontWeight.Bold else FontWeight.Normal,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -943,9 +943,9 @@ internal fun NormScreen(
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (result == null) {
-                    Text("Shift must be longer than the breaks.", color = StopRed)
+                    Text("Shift must be longer than the breaks.", color = BeamRed)
                 } else {
-                    Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
+                    Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = Amber)
                     if (itemCount > 0) {
                         RatingText(
                             formatPct(result.pct),
@@ -966,7 +966,7 @@ internal fun NormScreen(
                         if (diff < 0) "${ceil(-diff).toInt()} more items to reach 100%"
                         else "${floor(diff).toInt()} items above norm",
                         fontWeight = FontWeight.Bold,
-                        color = if (diff < 0) StopRed else OkGreen,
+                        color = if (diff < 0) BeamRed else OkGreen,
                     )
                     if (itemCount > 0) {
                         Text(
@@ -994,7 +994,7 @@ internal fun NormScreen(
                             Text(
                                 "Rating without the waiting time: ${formatPct(result.adjustedPct)}",
                                 fontWeight = FontWeight.Bold,
-                                color = EtosBlue,
+                                color = RackBlue,
                             )
                         }
                     }
@@ -1018,7 +1018,7 @@ internal fun NormScreen(
                             color = Muted,
                         )
                     }
-                    Text(if (showSettings) "▲" else "▼", color = EtosBlue)
+                    Text(if (showSettings) "▲" else "▼", color = RackBlue)
                 }
                 if (showSettings) {
                     var nItems by remember { mutableStateOf(norm.items.toString()) }
@@ -1040,7 +1040,7 @@ internal fun NormScreen(
                     Text(
                         if (valid) "= ${formatOne(draft.perHour)} items per working hour"
                         else "Items must be above 0 and the shift longer than the breaks",
-                        color = if (valid) EtosBlue else StopRed,
+                        color = if (valid) RackBlue else BeamRed,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
                     )
@@ -1054,15 +1054,15 @@ internal fun NormScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                        base = if (normDirty && valid) OkGreen else Gunmetal,
-                        contentColor = if (normDirty && valid) Color.White else HazardYellow,
+                        base = if (normDirty && valid) RackBlue else DeepViolet,
+                        contentColor = if (normDirty && valid) Paper else PaleLavender,
                     ) {
                         CelLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 24.sp)
                     }
                     if (normDirty) {
                         Text(
                             "Not saved yet",
-                            color = RackOrange,
+                            color = Amber,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 6.dp),
