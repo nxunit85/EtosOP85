@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
@@ -154,18 +156,19 @@ internal fun CelText(
         textAlign = textAlign,
     )
     val stroke = Stroke(width = strokePx, join = StrokeJoin.Round)
-    Box(modifier) {
+    Box(modifier.padding(horizontal = outline)) {
         if (shadow > 0.dp) {
             Box(Modifier.offset(x = shadow * 0.6f, y = shadow)) {
-                if (strokePx > 0f) Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink, drawStyle = stroke))
-                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink.copy(alpha = if (edge == Paper) 0.35f else 1f)))
+                if (strokePx > 0f) Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, style = base.copy(color = Ink, drawStyle = stroke))
+                Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, style = base.copy(color = Ink.copy(alpha = if (edge == Paper) 0.35f else 1f)))
             }
         }
-        if (strokePx > 0f) Text(text, maxLines = 1, softWrap = false, style = base.copy(color = edge, drawStyle = stroke))
+        if (strokePx > 0f) Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, style = base.copy(color = edge, drawStyle = stroke))
         Text(
             text,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Visible,
             style = if (brush != null) base.copy(brush = brush) else base.copy(color = color),
         )
     }
@@ -242,7 +245,7 @@ internal fun RatingText(
 @Composable
 internal fun RollingText(text: String, fontSize: TextUnit, color: Color) {
     val density = LocalDensity.current
-    val digitW = with(density) { (fontSize.toPx() * 0.56f).toDp() }
+    val digitW = with(density) { (fontSize.toPx() * 0.6f).toDp() }
     val sepW = with(density) { (fontSize.toPx() * 0.28f).toDp() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         text.forEachIndexed { i, ch ->
@@ -258,12 +261,18 @@ internal fun RollingText(text: String, fontSize: TextUnit, color: Color) {
                         label = "digit",
                     ) { c ->
                         Box(Modifier.width(digitW), contentAlignment = Alignment.Center) {
-                            CelText(c.toString(), fontSize, color = color, outline = 3.dp, shadow = 5.dp, letterSpacing = 0.sp)
+                            CelText(
+                                c.toString(), fontSize, color = color, outline = 3.dp, shadow = 5.dp, letterSpacing = 0.sp,
+                                modifier = Modifier.wrapContentWidth(unbounded = true),
+                            )
                         }
                     }
                 } else {
                     Box(Modifier.width(sepW), contentAlignment = Alignment.Center) {
-                        CelText(ch.toString(), fontSize, color = color, outline = 3.dp, shadow = 5.dp, letterSpacing = 0.sp)
+                        CelText(
+                            ch.toString(), fontSize, color = color, outline = 3.dp, shadow = 5.dp, letterSpacing = 0.sp,
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                        )
                     }
                 }
             }
