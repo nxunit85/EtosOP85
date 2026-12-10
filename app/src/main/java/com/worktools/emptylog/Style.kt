@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -144,6 +145,8 @@ internal fun CelText(
     textAlign: TextAlign = TextAlign.Center,
 ) {
     val strokePx = with(LocalDensity.current) { outline.toPx() } * 2f
+    // Dark lettering gets a light "sticker" outline so it never turns into a blob.
+    val edge = if (brush == null && color.luminance() < 0.3f) Paper else Ink
     val base = TextStyle(
         fontFamily = fontFamily,
         fontSize = fontSize,
@@ -154,11 +157,11 @@ internal fun CelText(
     Box(modifier) {
         if (shadow > 0.dp) {
             Box(Modifier.offset(x = shadow * 0.6f, y = shadow)) {
-                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink, drawStyle = stroke))
-                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink))
+                if (strokePx > 0f) Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink, drawStyle = stroke))
+                Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink.copy(alpha = if (edge == Paper) 0.35f else 1f)))
             }
         }
-        Text(text, maxLines = 1, softWrap = false, style = base.copy(color = Ink, drawStyle = stroke))
+        if (strokePx > 0f) Text(text, maxLines = 1, softWrap = false, style = base.copy(color = edge, drawStyle = stroke))
         Text(
             text,
             maxLines = 1,
@@ -189,8 +192,7 @@ internal fun RatingText(
     @Suppress("UNUSED_PARAMETER") fontWeight: androidx.compose.ui.text.font.FontWeight? = null,
     @Suppress("UNUSED_PARAMETER") fontFamily: FontFamily? = null,
 ) {
-    val small = fontSize.value < 20f
-    if (pct > 100.0) {
+    val rainbow: Brush? = if (pct > 100.0) {
         val transition = rememberInfiniteTransition(label = "rainbow")
         val shift by transition.animateFloat(
             initialValue = 0f,
@@ -200,15 +202,36 @@ internal fun RatingText(
         )
         val band = with(LocalDensity.current) { 200.dp.toPx() }
         val x = shift * band
-        val brush = Brush.linearGradient(
+        Brush.linearGradient(
             colors = RainbowColors,
             start = Offset(x, 0f),
             end = Offset(x + band, band * 0.25f),
             tileMode = TileMode.Repeated,
         )
-        CelText(text, fontSize, brush = brush, outline = if (small) 1.2.dp else 2.5.dp, shadow = if (small) 1.5.dp else 4.dp)
+    } else null
+
+    if (fontSize.value < 24f) {
+        // Small: a solid cel badge with white lettering — readable at any size.
+        val fill = ratingColor(pct)
+        Box(
+            Modifier
+                .padding(end = 3.dp, bottom = 3.dp)
+                .drawBehind {
+                    val r = CornerRadius(6.dp.toPx())
+                    val s2 = 2.5.dp.toPx()
+                    drawRoundRect(Ink, topLeft = Offset(s2, s2), size = size, cornerRadius = r)
+                    if (rainbow != null) drawRoundRect(rainbow, size = size, cornerRadius = r)
+                    else drawRoundRect(fill, size = size, cornerRadius = r)
+                    drawRoundRect(Ink, size = size, cornerRadius = r, style = Stroke(2.dp.toPx()))
+                }
+                .padding(horizontal = 7.dp, vertical = 1.dp),
+        ) {
+            CelText(text, fontSize, color = Paper, outline = 1.2.dp, shadow = 0.dp, letterSpacing = 0.5.sp)
+        }
+    } else if (rainbow != null) {
+        CelText(text, fontSize, brush = rainbow, outline = 2.5.dp, shadow = 4.dp)
     } else {
-        CelText(text, fontSize, color = ratingColor(pct), outline = if (small) 1.2.dp else 2.5.dp, shadow = if (small) 1.5.dp else 4.dp)
+        CelText(text, fontSize, color = ratingColor(pct), outline = 2.5.dp, shadow = 4.dp)
     }
 }
 

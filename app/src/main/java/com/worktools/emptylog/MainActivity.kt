@@ -560,7 +560,7 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
                     onClick = click,
                     modifier = mod,
                     base = if (selected) RackBlue else PaleLavender,
-                    contentColor = if (selected) Paper else Ink,
+                    contentColor = if (selected) Paper else MidViolet,
                     depth = if (selected) 2.dp else 5.dp,
                     slant = 5.dp,
                 ) {
@@ -900,7 +900,7 @@ internal fun NormScreen(
                         onClick = { overtimeMin += OVERTIME_STEP_MIN },
                         modifier = Modifier.weight(1f).height(56.dp),
                         base = Amber,
-                        contentColor = Ink,
+                        contentColor = Paper,
                     ) {
                         CelLabel("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontSize = 22.sp)
                     }
