@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -44,6 +46,7 @@ class ScreensTest {
     private val lostToday = logs.filter { dayKey(it.startedAt) == dayKey(now) }.sumOf { it.durationMs }
 
     private fun frame(content: @Composable (Float) -> Unit) = paparazzi.snapshot {
+        CompositionLocalProvider(LocalInspectionMode provides true) {
         MaterialTheme(colorScheme = EtosColors, typography = CelTypography) {
             Box(Modifier.fillMaxSize()) {
                 Image(
@@ -55,6 +58,7 @@ class ScreensTest {
                 )
                 BoxWithConstraints(Modifier.fillMaxSize()) { content((maxHeight * LOGO_SPACE).value) }
             }
+        }
         }
     }
 
