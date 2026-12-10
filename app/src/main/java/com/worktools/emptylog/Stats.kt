@@ -143,13 +143,7 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text.uppercase(),
-        fontFamily = Stencil,
-        fontSize = 15.sp,
-        letterSpacing = 1.sp,
-        color = RackOrange,
-    )
+    CelText(text.uppercase(), fontSize = 22.sp, color = HotPink, outline = 1.5.dp, shadow = 2.dp)
     Spacer(Modifier.height(6.dp))
 }
 
@@ -182,7 +176,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Ratings per period
-        PanelCard(Modifier.fillMaxWidth()) {
+        PanelCard(Modifier.fillMaxWidth(), delayMillis = 0) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Norm rating")
                 Row(Modifier.fillMaxWidth()) {
@@ -218,7 +212,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Production
-        PanelCard(Modifier.fillMaxWidth()) {
+        PanelCard(Modifier.fillMaxWidth(), delayMillis = 70) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Production")
                 StatRow("Days with items entered", data.daysWithItems.toString())
@@ -238,7 +232,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Records
-        PanelCard(Modifier.fillMaxWidth()) {
+        PanelCard(Modifier.fillMaxWidth(), delayMillis = 140) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Records")
                 if (data.best == null) {
@@ -255,7 +249,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Empty locations
-        PanelCard(Modifier.fillMaxWidth()) {
+        PanelCard(Modifier.fillMaxWidth(), delayMillis = 210) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Empty locations")
                 StatRow("Empty locations logged", data.emptyCount.toString())
@@ -275,7 +269,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
 
         // Hot spots
         if (data.topLocations.isNotEmpty()) {
-            PanelCard(Modifier.fillMaxWidth()) {
+            PanelCard(Modifier.fillMaxWidth(), delayMillis = 280) {
                 Column(Modifier.padding(16.dp)) {
                     SectionTitle("Most often empty")
                     data.topLocations.forEach {

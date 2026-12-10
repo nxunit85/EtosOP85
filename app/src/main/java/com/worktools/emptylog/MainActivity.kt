@@ -10,6 +10,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -73,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -103,7 +114,7 @@ class MainActivity : ComponentActivity() {
         val db = LogDb(applicationContext)
         val normSettings = NormSettings(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = EtosColors) {
+            MaterialTheme(colorScheme = EtosColors, typography = CelTypography) {
                 Box(Modifier.fillMaxSize()) {
                     EmptyLogApp(db, normSettings)
                     if (showJoke.value) {
@@ -163,6 +174,16 @@ private sealed class Screen {
     object Stats : Screen()
 }
 
+/** How "deep" a screen is, so transitions slide forward or back. */
+private fun screenDepth(s: Screen): Int = when (s) {
+    Screen.Main -> 0
+    Screen.Days, Screen.Stats, Screen.Contacts -> 1
+    is Screen.Day -> 2
+    is Screen.NormCalc -> if (s.back is Screen.Day) 3 else 1
+}
+
+private data class Burst(val title: String, val subtitle: String?, val color: Color, val seed: Long)
+
 @Composable
 fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     var open by remember { mutableStateOf(db.openEntry()) }
@@ -175,6 +196,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     fun lineFor(key: String) = normLine(norm, stats[key], lostByDay[key] ?: 0L)
     var screen by remember { mutableStateOf<Screen>(Screen.Main) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
+    var burst by remember { mutableStateOf<Burst?>(null) }
 
     fun reload() {
         open = db.openEntry()
@@ -200,15 +222,36 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val logoSpace = maxHeight * LOGO_SPACE
-            when (val s = screen) {
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    val dir = if (screenDepth(targetState) >= screenDepth(initialState)) 1 else -1
+                    (slideInHorizontally(spring(dampingRatio = 0.72f, stiffness = 360f)) { it * dir } + fadeIn(tween(160)))
+                        .togetherWith(slideOutHorizontally(tween(220)) { -it * dir / 3 } + fadeOut(tween(180)))
+                },
+                label = "screen",
+            ) { target ->
+            when (val s = target) {
                 Screen.Main -> MainScreen(
                     logoSpace = logoSpace.value,
                     open = open,
                     logs = logs,
                     todayNorm = lineFor(dayKey(System.currentTimeMillis())),
-                    onStart = { db.start(System.currentTimeMillis()); reload() },
+                    onStart = {
+                        val now = System.currentTimeMillis()
+                        db.start(now)
+                        reload()
+                        burst = Burst("GO!", "Timer running", Lime, now)
+                    },
                     onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
-                    onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
+                    onStop = {
+                        val now = System.currentTimeMillis()
+                        open?.let {
+                            db.stop(it.id, now)
+                            burst = Burst("LOGGED!", "+" + formatDuration(now - it.startedAt), HotPink, now)
+                        }
+                        reload()
+                    },
                     onDiscard = { open?.let { db.delete(it.id) }; reload() },
                     onOpenDays = { screen = Screen.Days },
                     onOpenNorm = { screen = Screen.NormCalc(dayKey(System.currentTimeMillis()), Screen.Main) },
@@ -252,6 +295,11 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onBack = { screen = Screen.Main },
                 )
             }
+            }
+        }
+
+        burst?.let { b ->
+            BurstOverlay(b.title, b.subtitle, b.color, b.seed, onDone = { if (burst === b) burst = null })
         }
     }
 
@@ -270,9 +318,20 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
 @Composable
 private fun JokeOverlay(onDismiss: () -> Unit) {
     BackHandler(onBack = onDismiss)
+    val pop = remember { Animatable(0f) }
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 300f)) }
+        repeat(7) { i -> shake.animateTo(if (i % 2 == 0) 1f else -1f, tween(45)) }
+        shake.animateTo(0f, tween(60))
+    }
     Box(
         Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                translationX = shake.value * 14.dp.toPx()
+                rotationZ = shake.value * 1.5f
+            }
             .background(Color.Black)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -283,7 +342,13 @@ private fun JokeOverlay(onDismiss: () -> Unit) {
         Image(
             painter = painterResource(R.drawable.shake_joke),
             contentDescription = "Still chatting?",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val v = pop.value
+                scaleX = 0.3f + 0.7f * v
+                scaleY = 0.3f + 0.7f * v
+                rotationZ = (1f - v) * -14f
+                alpha = v.coerceIn(0f, 1f)
+            },
             contentScale = ContentScale.Fit,
         )
     }
@@ -329,17 +394,18 @@ private fun MainScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
-        IndustrialButton(
+        CelButton(
             onClick = onStart,
-            modifier = Modifier.fillMaxWidth().height(124.dp),
+            modifier = Modifier.fillMaxWidth().height(128.dp).idleWobble(),
             base = Gunmetal,
-            contentColor = Color.White,
-            hazard = true,
-            corner = 14.dp,
-            depth = 7.dp,
+            contentColor = Lime,
+            loud = true,
+            accent = Lime,
+            depth = 8.dp,
+            slant = 16.dp,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IndustrialLabel("Start", fontSize = 40.sp)
+                CelLabel("Start", fontSize = 56.sp)
                 Text("Empty location - PR requested", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
             }
         }
@@ -383,20 +449,8 @@ private fun RunningPanel(
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                "LOCATION EMPTY FOR",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                color = RackOrange,
-            )
-            Text(
-                formatDuration(now - entry.startedAt),
-                fontSize = 56.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = Ink,
-            )
+            CelText("LOCATION EMPTY FOR", fontSize = 22.sp, color = HotPink, outline = 1.5.dp, shadow = 2.dp)
+            RollingText(formatDuration(now - entry.startedAt), fontSize = 66.sp, color = Lime)
             Text("since ${formatTime(entry.startedAt)}", fontSize = 13.sp, color = Muted)
             Spacer(Modifier.height(12.dp))
             LocationInput(
@@ -408,17 +462,18 @@ private fun RunningPanel(
                 },
             )
             Spacer(Modifier.height(16.dp))
-            IndustrialButton(
+            CelButton(
                 onClick = { if (isValidLocation(parts.asString())) onStop() else confirmStop = true },
                 modifier = Modifier.fillMaxWidth().height(104.dp),
                 base = StopRed,
                 contentColor = Color.White,
-                hazard = true,
-                corner = 14.dp,
-                depth = 7.dp,
+                loud = true,
+                accent = HazardYellow,
+                depth = 8.dp,
+                slant = 16.dp,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IndustrialLabel("Stop", fontSize = 36.sp)
+                    CelLabel("Stop", fontSize = 50.sp)
                     Text("Ready to pick", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
                 }
             }
@@ -501,16 +556,15 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
                 val mod = Modifier.weight(1f).height(56.dp)
                 val click = { onChange(parts.copy(slot = slot)) }
                 val selected = parts.slot == slot
-                IndustrialButton(
+                CelButton(
                     onClick = click,
                     modifier = mod,
-                    base = if (selected) EtosBlue else Steel,
+                    base = if (selected) HotPink else Steel,
                     contentColor = if (selected) Color.White else Ink,
-                    rivets = false,
-                    corner = 8.dp,
                     depth = if (selected) 2.dp else 5.dp,
+                    slant = 5.dp,
                 ) {
-                    IndustrialLabel(slot, fontSize = 17.sp, shadowColor = if (selected) Color.Black else Color.White)
+                    CelLabel(slot, fontSize = 24.sp)
                 }
             }
         }
@@ -525,17 +579,6 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
 }
 
 // ---------------------------------------------------------------- Shared pieces
-
-@Composable
-internal fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        content = content,
-    )
-}
 
 @Composable
 private fun TotalCard(
@@ -565,12 +608,12 @@ private fun TotalCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("Time lost", style = MaterialTheme.typography.bodySmall, color = Muted)
-                Text(
+                CelText(
                     formatDuration(total),
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (total > 0) RackOrange else Ink,
+                    fontSize = 32.sp,
+                    color = if (total > 0) RackOrange else Color.White,
+                    outline = 2.dp,
+                    shadow = 3.dp,
                 )
             }
         }
@@ -602,13 +645,7 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
         Column(Modifier.weight(1f)) {
             when {
                 isValidLocation(e.location) ->
-                    Text(
-                        e.location,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = EtosBlue,
-                    )
+                    Text(e.location, style = MaterialTheme.typography.titleMedium, color = EtosBlue)
                 e.location.isBlank() ->
                     Text("No location", style = MaterialTheme.typography.titleMedium, color = StopRed)
                 else ->
@@ -617,25 +654,7 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
             val end = e.stoppedAt?.let { formatTime(it) } ?: "…"
             Text("${formatTime(e.startedAt)} → $end", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        Text(
-            formatDuration(e.durationMs),
-            style = MaterialTheme.typography.titleMedium,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-@Composable
-internal fun ScreenHeader(title: String, onBack: () -> Unit) {
-    PanelCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-            IndustrialButton(onClick = onBack, modifier = Modifier.width(92.dp).height(44.dp), rivets = false, depth = 4.dp) {
-                IndustrialLabel("‹ Back", fontSize = 14.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        }
+        Text(formatDuration(e.durationMs), style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -742,8 +761,8 @@ private fun EditDialog(
 
 @Composable
 private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IndustrialButton(onClick = onClick, modifier = modifier.height(54.dp)) {
-        IndustrialLabel(text, fontSize = 13.sp)
+    CelButton(onClick = onClick, modifier = modifier.height(58.dp)) {
+        CelLabel(text, fontSize = 24.sp)
     }
 }
 
@@ -877,33 +896,32 @@ private fun NormScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IndustrialButton(
+                    CelButton(
                         onClick = { overtimeMin += OVERTIME_STEP_MIN },
                         modifier = Modifier.weight(1f).height(56.dp),
                         base = RackOrange,
                         contentColor = Color.White,
                     ) {
-                        IndustrialLabel("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontSize = 15.sp)
+                        CelLabel("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontSize = 22.sp)
                     }
                     if (overtimeMin > 0) {
-                        IndustrialButton(
+                        CelButton(
                             onClick = { overtimeMin = (overtimeMin - OVERTIME_STEP_MIN).coerceAtLeast(0) },
                             modifier = Modifier.width(64.dp).height(56.dp),
-                            rivets = false,
                         ) {
-                            IndustrialLabel("−", fontSize = 22.sp)
+                            CelLabel("−", fontSize = 32.sp)
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                IndustrialButton(
+                CelButton(
                     onClick = ::save,
                     modifier = Modifier.fillMaxWidth().height(64.dp),
                     base = if (dirty) OkGreen else Gunmetal,
                     contentColor = if (dirty) Color.White else HazardYellow,
                     depth = 6.dp,
                 ) {
-                    IndustrialLabel(if (dirty) "Save" else "Saved ✓", fontSize = 22.sp)
+                    CelLabel(if (dirty) "Save" else "Saved ✓", fontSize = 32.sp)
                 }
                 Text(
                     when {
@@ -1026,7 +1044,7 @@ private fun NormScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
                     )
-                    IndustrialButton(
+                    CelButton(
                         onClick = {
                             if (valid) {
                                 onSaveNorm(draft)
@@ -1039,7 +1057,7 @@ private fun NormScreen(
                         base = if (normDirty && valid) OkGreen else Gunmetal,
                         contentColor = if (normDirty && valid) Color.White else HazardYellow,
                     ) {
-                        IndustrialLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 18.sp)
+                        CelLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 24.sp)
                     }
                     if (normDirty) {
                         Text(

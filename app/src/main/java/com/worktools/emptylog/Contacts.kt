@@ -116,14 +116,13 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
         Spacer(Modifier.height(logoSpace.dp))
         ScreenHeader("Contacts", onBack)
         Spacer(Modifier.height(8.dp))
-        CONTACTS.forEach { c ->
-            PanelCard(Modifier.fillMaxWidth()) {
+        CONTACTS.forEachIndexed { i, c ->
+            PanelCard(Modifier.fillMaxWidth(), delayMillis = 60 * i) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
                         c.title,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = if (c.highlight) EtosBlue else Ink,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (c.highlight) HotPink else Ink,
                     )
                     if (c.about.isNotEmpty()) {
                         Text(c.about, style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -139,7 +138,7 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         c.actions.forEach { a ->
-                            IndustrialButton(
+                            CelButton(
                                 onClick = { runAction(context, a) },
                                 modifier = Modifier.weight(1f).height(48.dp),
                                 base = when (a.kind) {
@@ -148,10 +147,9 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
                                     ActionKind.WEB -> Gunmetal
                                 },
                                 contentColor = if (a.kind == ActionKind.WEB) HazardYellow else Color.White,
-                                rivets = false,
                                 depth = 4.dp,
                             ) {
-                                IndustrialLabel(a.label, fontSize = 14.sp)
+                                CelLabel(a.label, fontSize = 19.sp)
                             }
                         }
                     }
