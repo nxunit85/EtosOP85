@@ -92,7 +92,7 @@ import kotlin.math.roundToInt
 private const val OVERTIME_STEP_MIN = 30
 
 /** Part of the screen height kept free at the top so the logo on the background stays visible. */
-private const val LOGO_SPACE = 0.31f
+internal const val LOGO_SPACE = 0.31f
 
 class MainActivity : ComponentActivity() {
 
@@ -357,7 +357,7 @@ private fun JokeOverlay(onDismiss: () -> Unit) {
 // ---------------------------------------------------------------- Main screen
 
 @Composable
-private fun MainScreen(
+internal fun MainScreen(
     logoSpace: Float,
     open: LogEntry?,
     logs: List<LogEntry>,
@@ -661,7 +661,7 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
 // ---------------------------------------------------------------- Daily stack
 
 @Composable
-private fun DaysScreen(
+internal fun DaysScreen(
     logoSpace: Float,
     logs: List<LogEntry>,
     normFor: (String) -> NormLine?,
@@ -808,7 +808,7 @@ private fun HmField(label: String, initialMin: Int, stateKey: Any, onChange: (In
 }
 
 @Composable
-private fun NormScreen(
+internal fun NormScreen(
     logoSpace: Float,
     key: String,
     norm: Norm,

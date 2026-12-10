@@ -38,3 +38,33 @@ jobs:
             --title "Empty Log build ${{ github.run_number }}" \
             --notes "Automatic build of commit ${{ github.sha }}. Download EmptyLog.apk below and open it on the phone to install." \
             --latest
+
+  # Renders the screens to PNG with Paparazzi (no phone needed) and publishes them
+  # as a pre-release called "screenshots". Never affects the APK release above.
+  screenshots:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Render screens
+        run: |
+          chmod +x gradlew
+          ./gradlew recordPaparazziDebug
+          cd app/src/test/snapshots/images && zip -q "$GITHUB_WORKSPACE/screens.zip" *.png
+
+      - name: Publish screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete screenshots -y --cleanup-tag || true
+          gh release create screenshots screens.zip --title "UI screenshots" \
+            --notes "Rendered by Paparazzi for commit ${{ github.sha }}" --prerelease --latest=false

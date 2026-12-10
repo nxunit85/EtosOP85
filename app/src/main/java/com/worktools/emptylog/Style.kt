@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -253,6 +254,8 @@ internal fun RollingText(text: String, fontSize: TextUnit, color: Color) {
 
 /** Panels and cards spring in: slight drop, tilt and squash, then settle. */
 internal fun Modifier.popIn(delayMillis: Int = 0): Modifier = composed {
+    // Previews/screenshot tests render the settled state.
+    if (LocalInspectionMode.current) return@composed this
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         if (delayMillis > 0) delay(delayMillis.toLong())
@@ -502,9 +505,11 @@ private val SplatColors = listOf(Lime, HotPink, Cyan, HazardYellow, Violet, Rack
  */
 @Composable
 internal fun BurstOverlay(title: String, subtitle: String?, color: Color, seed: Long, onDone: () -> Unit) {
-    val p = remember(seed) { Animatable(0f) }
+    val inspect = LocalInspectionMode.current
+    val p = remember(seed) { Animatable(if (inspect) 1f else 0f) }
     val fade = remember(seed) { Animatable(1f) }
     LaunchedEffect(seed) {
+        if (inspect) return@LaunchedEffect
         p.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f))
         delay(650)
         fade.animateTo(0f, tween(260))
