@@ -352,7 +352,13 @@ internal fun MainScreen(
         return
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    // Scrolls when it doesn't fit (small phones), so nothing is ever cut off.
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
         Spacer(Modifier.height(logoSpace.dp))
         ShiftBar(shift, onShiftStart, onShiftEnd, onOpenNorm)
         Spacer(Modifier.height(10.dp))
@@ -373,10 +379,6 @@ internal fun MainScreen(
         Spacer(Modifier.height(12.dp))
         TotalCard(title = "Today", entries = today, extra = todayNorm, onClick = onOpenDays)
         Spacer(Modifier.height(8.dp))
-        PanelCard(Modifier.fillMaxWidth().weight(1f)) {
-            LogList(today, onEdit, Modifier.fillMaxSize())
-        }
-        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelButton("Days", onOpenDays, Modifier.weight(1f))
             PanelButton("Norm", onOpenNorm, Modifier.weight(1f))
@@ -386,7 +388,18 @@ internal fun MainScreen(
             PanelButton("Stats", onOpenStats, Modifier.weight(1f))
             PanelButton("Contacts", onOpenContacts, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        PanelCard(Modifier.fillMaxWidth()) {
+            if (today.isEmpty()) {
+                Text("No empty locations logged yet", color = Muted, modifier = Modifier.padding(16.dp))
+            } else {
+                today.forEach { e ->
+                    LogRow(e, onEdit)
+                    HorizontalDivider(color = Color(0x22000000))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
