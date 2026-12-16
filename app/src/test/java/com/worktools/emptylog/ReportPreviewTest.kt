@@ -2,69 +2,57 @@ package com.worktools.emptylog
 
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.awt.BasicStroke
-import java.awt.Font
-import java.awt.Graphics2D
-import java.awt.RenderingHints
-import java.awt.geom.Line2D
-import java.awt.geom.Rectangle2D
-import java.awt.image.BufferedImage
 import java.io.File
-import javax.imageio.ImageIO
 
-/** Draws the report like the phone does (same layout code), but into PNG images for checking. */
-private class AwtCanvas(private val dir: File, private val name: String, private val scale: Float = 2f) : ReportCanvas {
+/**
+ * Draws the report like the phone does (same layout code), but into SVG pages for checking.
+ * Text width is estimated (wrapping only); right-aligned text uses SVG's own alignment.
+ */
+private class SvgCanvas(private val dir: File, private val name: String) : ReportCanvas {
     override val width = 595f
     override val height = 842f
     private var n = 0
-    private lateinit var img: BufferedImage
-    private lateinit var g: Graphics2D
+    private val sb = StringBuilder()
 
     init { begin() }
 
     private fun begin() {
         n++
-        img = BufferedImage((width * scale).toInt(), (height * scale).toInt(), BufferedImage.TYPE_INT_RGB)
-        g = img.createGraphics()
-        g.color = java.awt.Color.WHITE
-        g.fillRect(0, 0, img.width, img.height)
-        g.scale(scale.toDouble(), scale.toDouble())
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+        sb.setLength(0)
+        sb.append("<svg xmlns='http://www.w3.org/2000/svg' width='1190' height='1684' viewBox='0 0 595 842'>")
+        sb.append("<rect width='595' height='842' fill='#ffffff'/>")
     }
 
-    fun finish(): Int { ImageIO.write(img, "png", File(dir, "${name}_page$n.png")); return n }
+    fun finish(): Int {
+        sb.append("</svg>")
+        File(dir, "${name}_page$n.svg").writeText(sb.toString())
+        return n
+    }
 
     override fun newPage() { finish(); begin() }
 
-    private fun font(size: Float, bold: Boolean) = Font(Font.SANS_SERIF, if (bold) Font.BOLD else Font.PLAIN, 1).deriveFont(size)
+    private fun hex(c: Int) = String.format("#%06X", c and 0xFFFFFF)
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     override fun text(x: Float, y: Float, s: String, size: Float, bold: Boolean, color: Int, right: Boolean) {
-        g.font = font(size, bold)
-        g.color = java.awt.Color(color, true)
-        val w = if (right) textWidth(s, size, bold) else 0f
-        g.drawString(s, x - w, y)
+        sb.append("<text x='$x' y='$y' font-family='DejaVu Sans, Roboto, sans-serif' font-size='$size'")
+        if (bold) sb.append(" font-weight='bold'")
+        if (right) sb.append(" text-anchor='end'")
+        sb.append(" fill='${hex(color)}'>${esc(s)}</text>")
     }
 
-    override fun textWidth(s: String, size: Float, bold: Boolean): Float =
-        font(size, bold).getStringBounds(s, g.fontRenderContext).width.toFloat()
+    override fun textWidth(s: String, size: Float, bold: Boolean): Float = s.length * size * (if (bold) 0.6f else 0.55f)
 
     override fun rect(x: Float, y: Float, w: Float, h: Float, color: Int) {
-        g.color = java.awt.Color(color, true)
-        g.fill(Rectangle2D.Float(x, y, w, h))
+        sb.append("<rect x='$x' y='$y' width='$w' height='$h' fill='${hex(color)}'/>")
     }
 
     override fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float) {
-        g.color = java.awt.Color(color, true)
-        g.stroke = BasicStroke(width)
-        g.draw(Line2D.Float(x1, y1, x2, y2))
+        sb.append("<line x1='$x1' y1='$y1' x2='$x2' y2='$y2' stroke='${hex(color)}' stroke-width='$width'/>")
     }
 }
 
 class ReportPreviewTest {
-    init { System.setProperty("java.awt.headless", "true") }
-
     private val out = File("build/report-preview").apply { mkdirs() }
     private val norm = Norm()
     private val now = timeOnDay("2026-12-16", 15, 10)
@@ -96,7 +84,7 @@ class ReportPreviewTest {
     fun weeklyReport() {
         val (logs, stats) = sample(days = 5, perDay = 4)
         val r = buildReport(reportRange(ReportPeriod.WEEK, now), norm, logs, stats, now)
-        val c = AwtCanvas(out, "report_week")
+        val c = SvgCanvas(out, "report_week")
         drawReport(r, c)
         val pages = c.finish()
         assertTrue(pages >= 1)
@@ -108,7 +96,7 @@ class ReportPreviewTest {
     fun longReportPaginates() {
         val (logs, stats) = sample(days = 14, perDay = 6)
         val r = buildReport(reportRange(ReportPeriod.ALL, now), norm, logs, stats, now)
-        val c = AwtCanvas(out, "report_all")
+        val c = SvgCanvas(out, "report_all")
         drawReport(r, c)
         assertTrue("long report should use several pages", c.finish() >= 3)
     }
@@ -116,7 +104,7 @@ class ReportPreviewTest {
     @Test
     fun emptyDayReport() {
         val r = buildReport(reportRange(ReportPeriod.DAY, now), norm, emptyList(), emptyMap(), now)
-        val c = AwtCanvas(out, "report_empty")
+        val c = SvgCanvas(out, "report_empty")
         drawReport(r, c)
         c.finish()
     }
