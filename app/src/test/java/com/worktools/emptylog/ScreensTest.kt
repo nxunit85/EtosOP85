@@ -104,13 +104,13 @@ class ScreensTest {
 
     @Test
     fun qr() {
-        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 1500))
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3900))
         frame { ls -> QrScreen(ls, "5-547-P4", {}) }
     }
 
     @Test
     fun main_idle_tall() {
-        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 1700))
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 4300))
         frame { ls ->
             MainScreen(
                 logoSpace = ls, open = null, logs = logs,
