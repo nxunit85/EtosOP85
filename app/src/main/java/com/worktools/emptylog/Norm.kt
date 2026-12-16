@@ -12,11 +12,35 @@ data class Norm(val items: Int = 1400, val shiftMin: Int = 510, val breakMin: In
     val perHour: Double get() = if (netMin > 0) items * 60.0 / netMin else 0.0
 }
 
-/** What you entered for one day. Working time is always the norm time (7:30) plus any overtime. */
-data class DayStats(val day: String, val items: Int, val overtimeMin: Int)
+/**
+ * What you entered for one day. [shiftStart]/[shiftEnd] are the recorded shift times (epoch ms).
+ * [legacyOvertimeMin] is overtime saved with the old overtime button (before shift times existed).
+ */
+data class DayStats(
+    val day: String,
+    val items: Int,
+    val legacyOvertimeMin: Int = 0,
+    val shiftStart: Long? = null,
+    val shiftEnd: Long? = null,
+) {
+    val shiftRecorded: Boolean get() = shiftStart != null && shiftEnd != null && shiftEnd > shiftStart
+}
+
+/**
+ * Working time used for the rating:
+ * - shift start and end recorded: (end - start) - breaks from the norm settings
+ * - otherwise: the standard norm working time (7:30), plus old-style overtime if a day still has it.
+ */
+fun workMinutes(norm: Norm, stats: DayStats?): Int {
+    if (stats != null && stats.shiftRecorded) {
+        val shift = ((stats.shiftEnd!! - stats.shiftStart!!) / 60000L).toInt()
+        return (shift - norm.breakMin).coerceAtLeast(0)
+    }
+    return norm.netMin + (stats?.legacyOvertimeMin ?: 0)
+}
 
 data class NormResult(
-    val netMin: Int,          // your working time (norm time + overtime)
+    val netMin: Int,          // your working time (shift minus breaks)
     val target: Double,       // items needed for 100% in that time
     val pct: Double,          // your rating
     val pacePerHour: Double,  // your items per working hour
@@ -25,8 +49,8 @@ data class NormResult(
     val adjustedPct: Double?, // rating if the waiting time is left out
 )
 
-fun computeNorm(norm: Norm, items: Int, overtimeMin: Int, lostMs: Long): NormResult? {
-    val net = norm.netMin + overtimeMin
+fun computeNorm(norm: Norm, items: Int, workMin: Int, lostMs: Long): NormResult? {
+    val net = workMin
     if (net <= 0 || norm.perHour <= 0.0) return null
     val target = norm.perHour * net / 60.0
     val lostMin = lostMs / 60000.0
@@ -44,13 +68,21 @@ fun computeNorm(norm: Norm, items: Int, overtimeMin: Int, lostMs: Long): NormRes
 }
 
 /** Rating summary for a day card: raw rating, and rating with PR waiting time left out (null if no waits). */
-data class NormLine(val items: Int, val overtimeMin: Int, val pct: Double, val adjustedPct: Double?)
+data class NormLine(val items: Int, val workMin: Int, val shiftText: String?, val pct: Double, val adjustedPct: Double?)
 
 /** Null if no items were entered for that day. */
 fun normLine(norm: Norm, stats: DayStats?, lostMs: Long): NormLine? {
     if (stats == null || stats.items <= 0) return null
-    val r = computeNorm(norm, stats.items, stats.overtimeMin, lostMs) ?: return null
-    return NormLine(stats.items, stats.overtimeMin, r.pct, if (lostMs > 0) r.adjustedPct else null)
+    val work = workMinutes(norm, stats)
+    val r = computeNorm(norm, stats.items, work, lostMs) ?: return null
+    return NormLine(stats.items, work, shiftText(stats), r.pct, if (lostMs > 0) r.adjustedPct else null)
+}
+
+/** "06:00–14:30", "06:00–…" while the shift runs, or null if no shift start was recorded. */
+fun shiftText(stats: DayStats?): String? {
+    val start = stats?.shiftStart ?: return null
+    val end = stats.shiftEnd
+    return formatClock(start) + "–" + (if (end != null) formatClock(end) else "…")
 }
 
 fun formatPct(p: Double): String = String.format(Locale.getDefault(), "%.1f%%", p)

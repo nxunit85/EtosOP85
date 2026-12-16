@@ -10,15 +10,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -83,13 +73,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/** Each tap on "+ Overtime" adds this many minutes. */
-private const val OVERTIME_STEP_MIN = 30
 
 /** Part of the screen height kept free at the top so the logo on the background stays visible. */
 internal const val LOGO_SPACE = 0.31f
@@ -114,7 +101,7 @@ class MainActivity : ComponentActivity() {
         val db = LogDb(applicationContext)
         val normSettings = NormSettings(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = EtosColors, typography = CelTypography) {
+            MaterialTheme(colorScheme = EtosColors) {
                 Box(Modifier.fillMaxSize()) {
                     EmptyLogApp(db, normSettings)
                     if (showJoke.value) {
@@ -174,16 +161,6 @@ private sealed class Screen {
     object Stats : Screen()
 }
 
-/** How "deep" a screen is, so transitions slide forward or back. */
-private fun screenDepth(s: Screen): Int = when (s) {
-    Screen.Main -> 0
-    Screen.Days, Screen.Stats, Screen.Contacts -> 1
-    is Screen.Day -> 2
-    is Screen.NormCalc -> if (s.back is Screen.Day) 3 else 1
-}
-
-private data class Burst(val title: String, val subtitle: String?, val color: Color, val seed: Long)
-
 @Composable
 fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     var open by remember { mutableStateOf(db.openEntry()) }
@@ -194,9 +171,17 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
         logs.groupBy { dayKey(it.startedAt) }.mapValues { e -> e.value.sumOf { it.durationMs } }
     }
     fun lineFor(key: String) = normLine(norm, stats[key], lostByDay[key] ?: 0L)
+
+    /** Today's key, or the day of a shift that is still running (e.g. a night shift past midnight). */
+    fun shiftDayKey(): String {
+        val now = System.currentTimeMillis()
+        val running = stats.values
+            .filter { it.shiftStart != null && it.shiftEnd == null && now - it.shiftStart < 20L * 3600_000L }
+            .maxByOrNull { it.shiftStart!! }
+        return running?.day ?: dayKey(now)
+    }
     var screen by remember { mutableStateOf<Screen>(Screen.Main) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
-    var burst by remember { mutableStateOf<Burst?>(null) }
 
     fun reload() {
         open = db.openEntry()
@@ -222,39 +207,33 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val logoSpace = maxHeight * LOGO_SPACE
-            AnimatedContent(
-                targetState = screen,
-                transitionSpec = {
-                    val dir = if (screenDepth(targetState) >= screenDepth(initialState)) 1 else -1
-                    (slideInHorizontally(spring(dampingRatio = 0.72f, stiffness = 360f)) { it * dir } + fadeIn(tween(160)))
-                        .togetherWith(slideOutHorizontally(tween(220)) { -it * dir / 3 } + fadeOut(tween(180)))
-                },
-                label = "screen",
-            ) { target ->
-            when (val s = target) {
+            when (val s = screen) {
                 Screen.Main -> MainScreen(
                     logoSpace = logoSpace.value,
                     open = open,
                     logs = logs,
                     todayNorm = lineFor(dayKey(System.currentTimeMillis())),
-                    onStart = {
+                    shift = stats[shiftDayKey()],
+                    onShiftStart = {
                         val now = System.currentTimeMillis()
-                        db.start(now)
-                        reload()
-                        burst = Burst("GO!", "Timer running", RackBlue, now)
+                        val key = dayKey(now)
+                        val cur = stats[key] ?: DayStats(key, 0)
+                        db.saveDayStats(cur.copy(shiftStart = now, shiftEnd = null))
+                        stats = db.allDayStats()
                     },
-                    onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
-                    onStop = {
-                        val now = System.currentTimeMillis()
-                        open?.let {
-                            db.stop(it.id, now)
-                            burst = Burst("LOGGED!", "+" + formatDuration(now - it.startedAt), MidViolet, now)
+                    onShiftEnd = {
+                        val key = shiftDayKey()
+                        stats[key]?.let { cur ->
+                            db.saveDayStats(cur.copy(shiftEnd = System.currentTimeMillis()))
+                            stats = db.allDayStats()
                         }
-                        reload()
                     },
+                    onStart = { db.start(System.currentTimeMillis()); reload() },
+                    onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
+                    onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
                     onDiscard = { open?.let { db.delete(it.id) }; reload() },
                     onOpenDays = { screen = Screen.Days },
-                    onOpenNorm = { screen = Screen.NormCalc(dayKey(System.currentTimeMillis()), Screen.Main) },
+                    onOpenNorm = { screen = Screen.NormCalc(shiftDayKey(), Screen.Main) },
                     onOpenContacts = { screen = Screen.Contacts },
                     onOpenStats = { screen = Screen.Stats },
                     onEdit = { editing = it },
@@ -295,11 +274,6 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onBack = { screen = Screen.Main },
                 )
             }
-            }
-        }
-
-        burst?.let { b ->
-            BurstOverlay(b.title, b.subtitle, b.color, b.seed, onDone = { if (burst === b) burst = null })
         }
     }
 
@@ -318,20 +292,9 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
 @Composable
 private fun JokeOverlay(onDismiss: () -> Unit) {
     BackHandler(onBack = onDismiss)
-    val pop = remember { Animatable(0f) }
-    val shake = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        launch { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 300f)) }
-        repeat(7) { i -> shake.animateTo(if (i % 2 == 0) 1f else -1f, tween(45)) }
-        shake.animateTo(0f, tween(60))
-    }
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                translationX = shake.value * 14.dp.toPx()
-                rotationZ = shake.value * 1.5f
-            }
             .background(Color.Black)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -342,13 +305,7 @@ private fun JokeOverlay(onDismiss: () -> Unit) {
         Image(
             painter = painterResource(R.drawable.shake_joke),
             contentDescription = "Still chatting?",
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                val v = pop.value
-                scaleX = 0.3f + 0.7f * v
-                scaleY = 0.3f + 0.7f * v
-                rotationZ = (1f - v) * -14f
-                alpha = v.coerceIn(0f, 1f)
-            },
+            modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
         )
     }
@@ -362,6 +319,9 @@ internal fun MainScreen(
     open: LogEntry?,
     logs: List<LogEntry>,
     todayNorm: NormLine?,
+    shift: DayStats?,
+    onShiftStart: () -> Unit,
+    onShiftEnd: () -> Unit,
     onStart: () -> Unit,
     onLocationChange: (String) -> Unit,
     onStop: () -> Unit,
@@ -394,18 +354,19 @@ internal fun MainScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
-        CelButton(
+        ShiftBar(shift, onShiftStart, onShiftEnd, onOpenNorm)
+        Spacer(Modifier.height(10.dp))
+        IndustrialButton(
             onClick = onStart,
-            modifier = Modifier.fillMaxWidth().height(128.dp).idleWobble(),
-            base = DeepViolet,
-            contentColor = Amber,
-            loud = true,
-            accent = MidViolet,
-            depth = 8.dp,
-            slant = 16.dp,
+            modifier = Modifier.fillMaxWidth().height(112.dp),
+            base = Gunmetal,
+            contentColor = Color.White,
+            hazard = true,
+            corner = 14.dp,
+            depth = 7.dp,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CelLabel("Start", fontSize = 56.sp)
+                IndustrialLabel("Start", fontSize = 40.sp)
                 Text("Empty location - PR requested", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
             }
         }
@@ -449,8 +410,20 @@ private fun RunningPanel(
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CelText("LOCATION EMPTY FOR", fontSize = 22.sp, color = MidViolet, outline = 1.5.dp, shadow = 2.dp)
-            RollingText(formatDuration(now - entry.startedAt), fontSize = 66.sp, color = Amber)
+            Text(
+                "LOCATION EMPTY FOR",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                color = RackOrange,
+            )
+            Text(
+                formatDuration(now - entry.startedAt),
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = Ink,
+            )
             Text("since ${formatTime(entry.startedAt)}", fontSize = 13.sp, color = Muted)
             Spacer(Modifier.height(12.dp))
             LocationInput(
@@ -462,18 +435,17 @@ private fun RunningPanel(
                 },
             )
             Spacer(Modifier.height(16.dp))
-            CelButton(
+            IndustrialButton(
                 onClick = { if (isValidLocation(parts.asString())) onStop() else confirmStop = true },
                 modifier = Modifier.fillMaxWidth().height(104.dp),
-                base = BeamRed,
+                base = StopRed,
                 contentColor = Color.White,
-                loud = true,
-                accent = Amber,
-                depth = 8.dp,
-                slant = 16.dp,
+                hazard = true,
+                corner = 14.dp,
+                depth = 7.dp,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CelLabel("Stop", fontSize = 50.sp)
+                    IndustrialLabel("Stop", fontSize = 36.sp)
                     Text("Ready to pick", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
                 }
             }
@@ -503,7 +475,7 @@ private fun RunningPanel(
             text = { Text("It will not be counted in the daily total.") },
             confirmButton = {
                 TextButton(onClick = { confirmDiscard = false; onDiscard() }) {
-                    Text("Discard", color = BeamRed)
+                    Text("Discard", color = StopRed)
                 }
             },
             dismissButton = {
@@ -556,22 +528,39 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
                 val mod = Modifier.weight(1f).height(56.dp)
                 val click = { onChange(parts.copy(slot = slot)) }
                 val selected = parts.slot == slot
-                CelButton(
+                IndustrialButton(
                     onClick = click,
                     modifier = mod,
-                    base = if (selected) RackBlue else PaleLavender,
-                    contentColor = if (selected) Paper else MidViolet,
+                    base = if (selected) EtosBlue else Steel,
+                    contentColor = if (selected) Color.White else Ink,
+                    rivets = false,
+                    corner = 8.dp,
                     depth = if (selected) 2.dp else 5.dp,
-                    slant = 5.dp,
                 ) {
-                    CelLabel(slot, fontSize = 24.sp)
+                    IndustrialLabel(slot, fontSize = 17.sp, shadowColor = if (selected) Color.Black else Color.White)
                 }
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Number after the letter", color = Ink, style = MaterialTheme.typography.bodyMedium)
+                Text("Only if the location has one, e.g. P4", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedTextField(
+                value = parts.number,
+                onValueChange = { v -> onChange(parts.copy(number = v.filter { it.isDigit() }.take(2))) },
+                label = { Text("Nr.") },
+                singleLine = true,
+                textStyle = big,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                modifier = Modifier.width(96.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         val loc = parts.asString()
         Text(
-            if (isValidLocation(loc)) "Location: $loc" else "Enter aisle, position and slot",
+            if (isValidLocation(loc)) "Location: $loc" else "Enter aisle, position and slot (+ number if any)",
             style = MaterialTheme.typography.bodyMedium,
             color = if (isValidLocation(loc)) OkGreen else Muted,
         )
@@ -579,6 +568,17 @@ private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (L
 }
 
 // ---------------------------------------------------------------- Shared pieces
+
+@Composable
+internal fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        content = content,
+    )
+}
 
 @Composable
 private fun TotalCard(
@@ -608,12 +608,12 @@ private fun TotalCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("Time lost", style = MaterialTheme.typography.bodySmall, color = Muted)
-                CelText(
+                Text(
                     formatDuration(total),
-                    fontSize = 32.sp,
-                    color = if (total > 0) Amber else PaleLavender,
-                    outline = 2.dp,
-                    shadow = 3.dp,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (total > 0) RackOrange else Ink,
                 )
             }
         }
@@ -645,16 +645,40 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
         Column(Modifier.weight(1f)) {
             when {
                 isValidLocation(e.location) ->
-                    Text(e.location, style = MaterialTheme.typography.titleMedium, color = RackBlue)
+                    Text(
+                        e.location,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = EtosBlue,
+                    )
                 e.location.isBlank() ->
-                    Text("No location", style = MaterialTheme.typography.titleMedium, color = BeamRed)
+                    Text("No location", style = MaterialTheme.typography.titleMedium, color = StopRed)
                 else ->
-                    Text("${e.location} ?", style = MaterialTheme.typography.titleMedium, color = BeamRed)
+                    Text("${e.location} ?", style = MaterialTheme.typography.titleMedium, color = StopRed)
             }
             val end = e.stoppedAt?.let { formatTime(it) } ?: "…"
             Text("${formatTime(e.startedAt)} → $end", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        Text(formatDuration(e.durationMs), style = MaterialTheme.typography.titleMedium)
+        Text(
+            formatDuration(e.durationMs),
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+internal fun ScreenHeader(title: String, onBack: () -> Unit) {
+    PanelCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+            IndustrialButton(onClick = onBack, modifier = Modifier.width(92.dp).height(44.dp), rivets = false, depth = 4.dp) {
+                IndustrialLabel("‹ Back", fontSize = 14.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -749,7 +773,7 @@ private fun EditDialog(
         dismissButton = {
             Row {
                 TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
-                    Text(if (confirmDelete) "Tap again to delete" else "Delete", color = BeamRed)
+                    Text(if (confirmDelete) "Tap again to delete" else "Delete", color = StopRed)
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
@@ -761,8 +785,8 @@ private fun EditDialog(
 
 @Composable
 private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    CelButton(onClick = onClick, modifier = modifier.height(58.dp)) {
-        CelLabel(text, fontSize = 24.sp)
+    IndustrialButton(onClick = onClick, modifier = modifier.height(54.dp)) {
+        IndustrialLabel(text, fontSize = 13.sp)
     }
 }
 
@@ -820,7 +844,8 @@ internal fun NormScreen(
 ) {
     // What you type is a draft until you press SAVE.
     var items by remember(key) { mutableStateOf(stats?.items?.takeIf { it > 0 }?.toString() ?: "") }
-    var overtimeMin by remember(key) { mutableIntStateOf(stats?.overtimeMin ?: 0) }
+    var shiftStart by remember(key) { mutableStateOf(stats?.shiftStart) }
+    var shiftEnd by remember(key) { mutableStateOf(stats?.shiftEnd) }
     var showSettings by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -828,10 +853,28 @@ internal fun NormScreen(
     val context = LocalContext.current
 
     val itemCount = items.toIntOrNull() ?: 0
-    val dirty = itemCount != (stats?.items ?: 0) || overtimeMin != (stats?.overtimeMin ?: 0)
+    val dirty = itemCount != (stats?.items ?: 0) ||
+        shiftStart != stats?.shiftStart || shiftEnd != stats?.shiftEnd
+
+    // The day as it would be saved: used for the live working time / rating preview.
+    val draft = DayStats(key, itemCount, stats?.legacyOvertimeMin ?: 0, shiftStart, shiftEnd)
+    val workMin = workMinutes(norm, draft)
+
+    fun pickTime(current: Long?, fallbackHour: Int, onPicked: (Int, Int) -> Unit) {
+        val c = java.util.Calendar.getInstance()
+        if (current != null) c.timeInMillis = current
+        else { c.set(java.util.Calendar.HOUR_OF_DAY, fallbackHour); c.set(java.util.Calendar.MINUTE, 0) }
+        android.app.TimePickerDialog(
+            context,
+            { _, h, m -> onPicked(h, m) },
+            c.get(java.util.Calendar.HOUR_OF_DAY),
+            c.get(java.util.Calendar.MINUTE),
+            true,
+        ).show()
+    }
 
     fun save() {
-        onSave(DayStats(key, itemCount, overtimeMin))
+        onSave(draft)
         focusManager.clearFocus()
         keyboard?.hide()
         Toast.makeText(context, "Saved: $itemCount items", Toast.LENGTH_SHORT).show()
@@ -846,20 +889,20 @@ internal fun NormScreen(
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text("Save changes?") },
-            text = { Text("You changed the items or overtime for this day but didn't save.") },
+            text = { Text("You changed the items or shift times for this day but didn't save.") },
             confirmButton = {
                 TextButton(onClick = { confirmLeave = false; save(); onBack() }) { Text("Save") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = BeamRed) }
+                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = StopRed) }
                     TextButton(onClick = { confirmLeave = false }) { Text("Cancel") }
                 }
             },
         )
     }
 
-    val result = computeNorm(norm, itemCount, overtimeMin, lostMs)
+    val result = computeNorm(norm, itemCount, workMin, lostMs)
 
     Column(
         Modifier
@@ -876,62 +919,106 @@ internal fun NormScreen(
             Column(Modifier.padding(16.dp)) {
                 Text("Items picked", fontWeight = FontWeight.Medium)
                 NumField(items, { items = it.take(6) }, Modifier.fillMaxWidth(), big = true, onDone = ::save)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("Shift", fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IndustrialButton(
+                        onClick = {
+                            pickTime(shiftStart, 6) { h, m ->
+                                val start = timeOnDay(key, h, m)
+                                shiftStart = start
+                                // keep the end after the start (a night shift ends the next day)
+                                shiftEnd?.let { e -> if (e <= start) shiftEnd = endAfter(start, e) }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(64.dp),
+                        base = if (shiftStart != null) EtosBlue else Steel,
+                        contentColor = if (shiftStart != null) Color.White else Ink,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Start", fontSize = 12.sp)
+                            IndustrialLabel(shiftStart?.let { formatClock(it) } ?: "Set", fontSize = 20.sp,
+                                shadowColor = if (shiftStart != null) Color.Black else Color.White)
+                        }
+                    }
+                    IndustrialButton(
+                        onClick = {
+                            val start = shiftStart
+                            if (start == null) {
+                                Toast.makeText(context, "Set the shift start first", Toast.LENGTH_SHORT).show()
+                            } else {
+                                pickTime(shiftEnd, 14) { h, m -> shiftEnd = endAfter(start, timeOnDay(key, h, m)) }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(64.dp),
+                        base = if (shiftEnd != null) EtosBlue else Steel,
+                        contentColor = if (shiftEnd != null) Color.White else Ink,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("End", fontSize = 12.sp)
+                            IndustrialLabel(shiftEnd?.let { formatClock(it) } ?: "Set", fontSize = 20.sp,
+                                shadowColor = if (shiftEnd != null) Color.Black else Color.White)
+                        }
+                    }
+                }
+                Text(
+                    "Tap to set or correct a time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Working time", fontWeight = FontWeight.Medium)
                         Text(
-                            if (overtimeMin > 0) "${formatHm(norm.netMin)} + ${formatHm(overtimeMin)} overtime"
-                            else "${formatHm(norm.netMin)} (no overtime)",
+                            when {
+                                draft.shiftRecorded -> {
+                                    val extra = workMin - norm.netMin
+                                    "Shift ${formatHm(workMin + norm.breakMin)} − ${formatHm(norm.breakMin)} breaks" +
+                                        (if (extra > 0) " · ${formatHm(extra)} over ${formatHm(norm.netMin)}" else "")
+                                }
+                                draft.legacyOvertimeMin > 0 ->
+                                    "Standard ${formatHm(norm.netMin)} + ${formatHm(draft.legacyOvertimeMin)} old overtime"
+                                shiftStart != null -> "Standard ${formatHm(norm.netMin)} until the shift end is set"
+                                else -> "Standard ${formatHm(norm.netMin)} (no shift times set)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = Muted,
                         )
                     }
                     Text(
-                        formatHm(norm.netMin + overtimeMin),
+                        formatHm(workMin),
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CelButton(
-                        onClick = { overtimeMin += OVERTIME_STEP_MIN },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                        base = Amber,
-                        contentColor = Paper,
-                    ) {
-                        CelLabel("+ Overtime ${formatHm(OVERTIME_STEP_MIN)}", fontSize = 22.sp)
-                    }
-                    if (overtimeMin > 0) {
-                        CelButton(
-                            onClick = { overtimeMin = (overtimeMin - OVERTIME_STEP_MIN).coerceAtLeast(0) },
-                            modifier = Modifier.width(64.dp).height(56.dp),
-                        ) {
-                            CelLabel("−", fontSize = 32.sp)
-                        }
+                if (shiftStart != null || shiftEnd != null) {
+                    TextButton(onClick = { shiftStart = null; shiftEnd = null }) {
+                        Text("Clear shift times", color = StopRed)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                CelButton(
+                IndustrialButton(
                     onClick = ::save,
                     modifier = Modifier.fillMaxWidth().height(64.dp),
-                    base = if (dirty) RackBlue else DeepViolet,
-                    contentColor = if (dirty) Paper else PaleLavender,
+                    base = if (dirty) OkGreen else Gunmetal,
+                    contentColor = if (dirty) Color.White else HazardYellow,
                     depth = 6.dp,
                 ) {
-                    CelLabel(if (dirty) "Save" else "Saved ✓", fontSize = 32.sp)
+                    IndustrialLabel(if (dirty) "Save" else "Saved ✓", fontSize = 22.sp)
                 }
                 Text(
                     when {
                         dirty -> "Not saved yet. Press SAVE (or ✓ on the keyboard)."
-                        stats != null && stats.items > 0 -> "Saved: ${stats.items} items" +
-                            (if (stats.overtimeMin > 0) " · +${formatHm(stats.overtimeMin)} overtime" else "")
+                        stats != null && (stats.items > 0 || stats.shiftStart != null) -> "Saved: ${stats.items} items" +
+                            (shiftText(stats)?.let { " · shift $it" } ?: "")
                         else -> "Nothing saved for this day yet."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (dirty) Amber else Muted,
+                    color = if (dirty) RackOrange else Muted,
                     fontWeight = if (dirty) FontWeight.Bold else FontWeight.Normal,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -943,9 +1030,9 @@ internal fun NormScreen(
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (result == null) {
-                    Text("Shift must be longer than the breaks.", color = BeamRed)
+                    Text("Shift must be longer than the breaks.", color = StopRed)
                 } else {
-                    Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = Amber)
+                    Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
                     if (itemCount > 0) {
                         RatingText(
                             formatPct(result.pct),
@@ -966,7 +1053,7 @@ internal fun NormScreen(
                         if (diff < 0) "${ceil(-diff).toInt()} more items to reach 100%"
                         else "${floor(diff).toInt()} items above norm",
                         fontWeight = FontWeight.Bold,
-                        color = if (diff < 0) BeamRed else OkGreen,
+                        color = if (diff < 0) StopRed else OkGreen,
                     )
                     if (itemCount > 0) {
                         Text(
@@ -994,7 +1081,7 @@ internal fun NormScreen(
                             Text(
                                 "Rating without the waiting time: ${formatPct(result.adjustedPct)}",
                                 fontWeight = FontWeight.Bold,
-                                color = RackBlue,
+                                color = EtosBlue,
                             )
                         }
                     }
@@ -1018,7 +1105,7 @@ internal fun NormScreen(
                             color = Muted,
                         )
                     }
-                    Text(if (showSettings) "▲" else "▼", color = RackBlue)
+                    Text(if (showSettings) "▲" else "▼", color = EtosBlue)
                 }
                 if (showSettings) {
                     var nItems by remember { mutableStateOf(norm.items.toString()) }
@@ -1040,11 +1127,11 @@ internal fun NormScreen(
                     Text(
                         if (valid) "= ${formatOne(draft.perHour)} items per working hour"
                         else "Items must be above 0 and the shift longer than the breaks",
-                        color = if (valid) RackBlue else BeamRed,
+                        color = if (valid) EtosBlue else StopRed,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
                     )
-                    CelButton(
+                    IndustrialButton(
                         onClick = {
                             if (valid) {
                                 onSaveNorm(draft)
@@ -1054,15 +1141,15 @@ internal fun NormScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                        base = if (normDirty && valid) RackBlue else DeepViolet,
-                        contentColor = if (normDirty && valid) Paper else PaleLavender,
+                        base = if (normDirty && valid) OkGreen else Gunmetal,
+                        contentColor = if (normDirty && valid) Color.White else HazardYellow,
                     ) {
-                        CelLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 24.sp)
+                        IndustrialLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 18.sp)
                     }
                     if (normDirty) {
                         Text(
                             "Not saved yet",
-                            color = Amber,
+                            color = RackOrange,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 6.dp),
@@ -1087,6 +1174,77 @@ private fun NormLineView(line: NormLine) {
             RatingText(formatPct(line.adjustedPct), line.adjustedPct, fontSize = 15.sp)
         }
     }
-    val ot = if (line.overtimeMin > 0) " · +${formatHm(line.overtimeMin)} OT" else ""
+    val ot = line.shiftText?.let { " · $it" } ?: ""
     Text("${line.items} items$ot", fontSize = 12.sp, color = Muted)
+}
+
+/** Shift start / end for the day, right under the logo. */
+@Composable
+private fun ShiftBar(shift: DayStats?, onShiftStart: () -> Unit, onShiftEnd: () -> Unit, onOpenNorm: () -> Unit) {
+    var confirmEnd by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val start = shift?.shiftStart
+    val end = shift?.shiftEnd
+    if (start != null && end == null) {
+        LaunchedEffect(start) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(30_000)
+            }
+        }
+    }
+
+    PanelCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).clickable(onClick = onOpenNorm)) {
+                when {
+                    start == null -> {
+                        Text("Shift not started", fontWeight = FontWeight.Bold)
+                        Text("Press when you clock in", fontSize = 12.sp, color = Muted)
+                    }
+                    end == null -> {
+                        Text("Shift since ${formatClock(start)}", fontWeight = FontWeight.Bold)
+                        Text("${formatHm(((now - start) / 60000L).toInt())} on the clock", fontSize = 12.sp, color = Muted)
+                    }
+                    else -> {
+                        Text("Shift ${formatClock(start)}–${formatClock(end)}", fontWeight = FontWeight.Bold)
+                        Text("Done · tap to correct times", fontSize = 12.sp, color = Muted)
+                    }
+                }
+            }
+            when {
+                start == null -> IndustrialButton(
+                    onClick = onShiftStart,
+                    modifier = Modifier.width(150.dp).height(50.dp),
+                    base = EtosBlue,
+                    contentColor = Color.White,
+                    depth = 4.dp,
+                ) { IndustrialLabel("Start shift", fontSize = 14.sp) }
+                end == null -> IndustrialButton(
+                    onClick = { confirmEnd = true },
+                    modifier = Modifier.width(150.dp).height(50.dp),
+                    depth = 4.dp,
+                ) { IndustrialLabel("End shift", fontSize = 14.sp) }
+                else -> Text("✓", fontSize = 26.sp, color = OkGreen, modifier = Modifier.padding(end = 12.dp))
+            }
+        }
+    }
+
+    if (confirmEnd && start != null) {
+        val n = System.currentTimeMillis()
+        AlertDialog(
+            onDismissRequest = { confirmEnd = false },
+            title = { Text("End shift at ${formatClock(n)}?") },
+            text = { Text("Shift ${formatClock(start)}–${formatClock(n)}. You can correct the times later under Norm.") },
+            confirmButton = {
+                TextButton(onClick = { confirmEnd = false; onShiftEnd() }) { Text("End shift") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEnd = false }) { Text("Cancel") }
+            },
+        )
+    }
 }

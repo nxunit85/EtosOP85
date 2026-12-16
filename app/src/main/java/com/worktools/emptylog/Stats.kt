@@ -80,7 +80,7 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
         var target = 0.0
         var adjustedTarget = 0.0
         for (d in days) {
-            val r = computeNorm(norm, d.items, d.overtimeMin, lostByDay[d.day] ?: 0L) ?: continue
+            val r = computeNorm(norm, d.items, workMinutes(norm, d), lostByDay[d.day] ?: 0L) ?: continue
             items += d.items
             target += r.target
             adjustedTarget += norm.perHour * (r.netMin - r.lostMin).coerceAtLeast(0.0) / 60.0
@@ -97,7 +97,7 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
 
     val ratings = workedDays.mapNotNull { d ->
         val lost = lostByDay[d.day] ?: 0L
-        computeNorm(norm, d.items, d.overtimeMin, lost)?.let {
+        computeNorm(norm, d.items, workMinutes(norm, d), lost)?.let {
             DayRating(d.day, it.pct, if (lost > 0) it.adjustedPct else it.pct)
         }
     }
@@ -122,9 +122,10 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
         ),
         totalItems = workedDays.sumOf { it.items },
         daysWithItems = workedDays.size,
-        totalWorkMin = workedDays.sumOf { norm.netMin + it.overtimeMin },
-        totalOvertimeMin = workedDays.sumOf { it.overtimeMin },
-        overtimeDays = workedDays.count { it.overtimeMin > 0 },
+        totalWorkMin = workedDays.sumOf { workMinutes(norm, it) },
+        // Overtime = working time beyond the standard 7:30 (from recorded shifts or old overtime entries).
+        totalOvertimeMin = workedDays.sumOf { (workMinutes(norm, it) - norm.netMin).coerceAtLeast(0) },
+        overtimeDays = workedDays.count { workMinutes(norm, it) > norm.netMin },
         emptyCount = logs.size,
         lostMs = lostMs,
         avgWaitMs = if (logs.isNotEmpty()) lostMs / logs.size else null,
@@ -143,7 +144,13 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
 
 @Composable
 private fun SectionTitle(text: String) {
-    CelText(text.uppercase(), fontSize = 22.sp, color = MidViolet, outline = 1.5.dp, shadow = 2.dp)
+    Text(
+        text.uppercase(),
+        fontFamily = Stencil,
+        fontSize = 15.sp,
+        letterSpacing = 1.sp,
+        color = RackOrange,
+    )
     Spacer(Modifier.height(6.dp))
 }
 
@@ -176,7 +183,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Ratings per period
-        PanelCard(Modifier.fillMaxWidth(), delayMillis = 0) {
+        PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Norm rating")
                 Row(Modifier.fillMaxWidth()) {
@@ -212,7 +219,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Production
-        PanelCard(Modifier.fillMaxWidth(), delayMillis = 70) {
+        PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Production")
                 StatRow("Days with items entered", data.daysWithItems.toString())
@@ -232,7 +239,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Records
-        PanelCard(Modifier.fillMaxWidth(), delayMillis = 140) {
+        PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Records")
                 if (data.best == null) {
@@ -249,11 +256,11 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // Empty locations
-        PanelCard(Modifier.fillMaxWidth(), delayMillis = 210) {
+        PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Empty locations")
                 StatRow("Empty locations logged", data.emptyCount.toString())
-                StatRow("Total time lost", formatDuration(data.lostMs), if (data.lostMs > 0) Amber else Ink)
+                StatRow("Total time lost", formatDuration(data.lostMs), if (data.lostMs > 0) RackOrange else Ink)
                 StatRow("≈ Items lost at norm pace", data.lostItems.roundToInt().toString())
                 data.avgWaitMs?.let { StatRow("Average wait per PR", formatDuration(it)) }
                 if (data.daysWithWaits > 0) {
@@ -269,11 +276,11 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
 
         // Hot spots
         if (data.topLocations.isNotEmpty()) {
-            PanelCard(Modifier.fillMaxWidth(), delayMillis = 280) {
+            PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     SectionTitle("Most often empty")
                     data.topLocations.forEach {
-                        StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}", RackBlue)
+                        StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}", EtosBlue)
                     }
                     if (data.topAisles.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))

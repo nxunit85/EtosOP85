@@ -32,14 +32,14 @@ class ScreensTest {
 
     private val logs = listOf(
         LogEntry(1, now - 3 * 3600_000L, now - 3 * 3600_000L + 412_000L, "7-334-PB", ""),
-        LogEntry(2, now - 2 * 3600_000L, now - 2 * 3600_000L + 655_000L, "5-226-P", ""),
+        LogEntry(2, now - 2 * 3600_000L, now - 2 * 3600_000L + 655_000L, "5-547-P4", ""),
         LogEntry(3, now - 3600_000L, now - 3600_000L + 298_000L, "7-334-PB", ""),
         LogEntry(4, now - day - 3600_000L, now - day - 3600_000L + 940_000L, "12-118-PD", ""),
         LogEntry(5, now - 2 * day, now - 2 * day + 510_000L, "5-226-P", ""),
     )
     private val stats = mapOf(
-        dayKey(now) to DayStats(dayKey(now), 1520, 0),
-        dayKey(now - day) to DayStats(dayKey(now - day), 1310, 60),
+        dayKey(now) to DayStats(dayKey(now), 1520, 0, shiftStart = now - 4 * 3600_000L),
+        dayKey(now - day) to DayStats(dayKey(now - day), 1310, 0, now - day - 9 * 3600_000L, now - day - 3600_000L + 30 * 60_000L),
         dayKey(now - 2 * day) to DayStats(dayKey(now - 2 * day), 1180, 0),
     )
     private val norm = Norm()
@@ -47,7 +47,7 @@ class ScreensTest {
 
     private fun frame(content: @Composable (Float) -> Unit) = paparazzi.snapshot {
         CompositionLocalProvider(LocalInspectionMode provides true) {
-        MaterialTheme(colorScheme = EtosColors, typography = CelTypography) {
+        MaterialTheme(colorScheme = EtosColors) {
             Box(Modifier.fillMaxSize()) {
                 Image(
                     painterResource(R.drawable.bg_main),
@@ -67,6 +67,7 @@ class ScreensTest {
         MainScreen(
             logoSpace = ls, open = null, logs = logs,
             todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
+            shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {},
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
             onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
         )
@@ -75,16 +76,18 @@ class ScreensTest {
     @Test
     fun main_running() = frame { ls ->
         MainScreen(
-            logoSpace = ls, open = LogEntry(99, now - 754_000L, null, "7-334-P", ""), logs = logs,
+            logoSpace = ls, open = LogEntry(99, now - 754_000L, null, "5-547-P4", ""), logs = logs,
             todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
+            shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {},
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
             onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
         )
     }
 
     @Test
-    fun norm() = frame { ls ->
-        NormScreen(ls, dayKey(now), norm, stats[dayKey(now)], lostToday, {}, {}, {})
+    fun norm() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3000))
+        frame { ls -> NormScreen(ls, dayKey(now - day), norm, stats[dayKey(now - day)], 940_000L, {}, {}, {}) }
     }
 
     @Test
@@ -102,13 +105,6 @@ class ScreensTest {
     fun contacts() {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3600))
         frame { ls -> ContactsScreen(ls, {}) }
-    }
-
-    @Test
-    fun burst() = frame {
-        Box(Modifier.fillMaxSize()) {
-            BurstOverlay("LOGGED!", "+12:34", MidViolet, 7L, onDone = {})
-        }
     }
 
     @Suppress("unused")

@@ -116,13 +116,14 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
         Spacer(Modifier.height(logoSpace.dp))
         ScreenHeader("Contacts", onBack)
         Spacer(Modifier.height(8.dp))
-        CONTACTS.forEachIndexed { i, c ->
-            PanelCard(Modifier.fillMaxWidth(), delayMillis = 60 * i) {
+        CONTACTS.forEach { c ->
+            PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
                         c.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (c.highlight) RackBlue else Ink,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = if (c.highlight) EtosBlue else Ink,
                     )
                     if (c.about.isNotEmpty()) {
                         Text(c.about, style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -138,18 +139,19 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         c.actions.forEach { a ->
-                            CelButton(
+                            IndustrialButton(
                                 onClick = { runAction(context, a) },
                                 modifier = Modifier.weight(1f).height(48.dp),
                                 base = when (a.kind) {
-                                    ActionKind.CALL -> RackBlue
-                                    ActionKind.EMAIL -> MidViolet
-                                    ActionKind.WEB -> DeepViolet
+                                    ActionKind.CALL -> OkGreen
+                                    ActionKind.EMAIL -> EtosBlue
+                                    ActionKind.WEB -> Gunmetal
                                 },
-                                contentColor = Paper,
+                                contentColor = if (a.kind == ActionKind.WEB) HazardYellow else Color.White,
+                                rivets = false,
                                 depth = 4.dp,
                             ) {
-                                CelLabel(a.label, fontSize = 19.sp)
+                                IndustrialLabel(a.label, fontSize = 14.sp)
                             }
                         }
                     }
