@@ -22,6 +22,7 @@ data class DayStats(
     val legacyOvertimeMin: Int = 0,
     val shiftStart: Long? = null,
     val shiftEnd: Long? = null,
+    val itemsAt: Long? = null,   // when the item count was last saved (live pace)
 ) {
     val shiftRecorded: Boolean get() = shiftStart != null && shiftEnd != null && shiftEnd > shiftStart
 }
@@ -111,4 +112,50 @@ class NormSettings(context: Context) {
             .putInt("break_min", n.breakMin)
             .apply()
     }
+}
+
+/**
+ * Live pace during a running shift, based on the item count you last saved.
+ * Breaks are spread evenly over the planned shift (8:30 shift, 1:00 breaks -> 7:30 working).
+ */
+data class LivePace(
+    val workedMin: Double,        // working minutes up to when the items were saved
+    val targetThen: Double,       // items a 100% picker would have had by then
+    val pctSoFar: Double,         // your rating so far
+    val itemsLeft: Int,           // items still needed for 100% of the full shift
+    val remainingWorkMin: Double, // working minutes left until the planned shift end
+    val neededPerHour: Double?,   // items/hour needed from now on to reach 100%
+    val projectedItems: Double,   // items at the end of the shift if you keep this pace
+    val projectedPct: Double,
+    val plannedEnd: Long,
+)
+
+fun livePace(norm: Norm, items: Int, itemsAt: Long?, shiftStart: Long, now: Long): LivePace? {
+    if (norm.shiftMin <= 0 || norm.netMin <= 0 || norm.perHour <= 0.0) return null
+    val ratio = norm.netMin.toDouble() / norm.shiftMin
+    fun worked(at: Long): Double {
+        val elapsed = (at - shiftStart) / 60000.0
+        if (elapsed <= 0) return 0.0
+        return if (elapsed <= norm.shiftMin) elapsed * ratio else norm.netMin + (elapsed - norm.shiftMin)
+    }
+    val at = (itemsAt ?: now).coerceIn(shiftStart, now)
+    val workedThen = worked(at)
+    if (workedThen < 1.0) return null
+    val targetThen = norm.perHour * workedThen / 60.0
+    val plannedEnd = shiftStart + norm.shiftMin * 60_000L
+    val remaining = ((plannedEnd - now) / 60000.0).coerceAtLeast(0.0) * ratio
+    val left = (norm.items - items).coerceAtLeast(0)
+    val pacePerMin = items / workedThen
+    val projected = items + pacePerMin * remaining
+    return LivePace(
+        workedMin = workedThen,
+        targetThen = targetThen,
+        pctSoFar = items / targetThen * 100.0,
+        itemsLeft = left,
+        remainingWorkMin = remaining,
+        neededPerHour = if (remaining >= 1.0) left / (remaining / 60.0) else null,
+        projectedItems = projected,
+        projectedPct = projected / norm.items * 100.0,
+        plannedEnd = plannedEnd,
+    )
 }

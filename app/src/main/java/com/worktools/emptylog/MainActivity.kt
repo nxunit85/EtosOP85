@@ -91,9 +91,19 @@ class MainActivity : ComponentActivity() {
     private var player: MediaPlayer? = null
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
+    private val askNotifications =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Reminders (PR honk, shift end) need a notification channel and the alarms re-created.
+        Reminders.createChannels(applicationContext)
+        Reminders.restore(applicationContext)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         // Never let the phone go to sleep while the app is open (only while it's on screen).
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -159,6 +169,7 @@ private sealed class Screen {
     data class NormCalc(val key: String, val back: Screen) : Screen()
     object Contacts : Screen()
     object Stats : Screen()
+    object Hotspots : Screen()
 }
 
 @Composable
@@ -182,6 +193,8 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     }
     var screen by remember { mutableStateOf<Screen>(Screen.Main) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     fun reload() {
         open = db.openEntry()
@@ -220,21 +233,38 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                         val cur = stats[key] ?: DayStats(key, 0)
                         db.saveDayStats(cur.copy(shiftStart = now, shiftEnd = null))
                         stats = db.allDayStats()
+                        Reminders.scheduleShiftEnd(context, now, norm)
                     },
                     onShiftEnd = {
                         val key = shiftDayKey()
                         stats[key]?.let { cur ->
                             db.saveDayStats(cur.copy(shiftEnd = System.currentTimeMillis()))
                             stats = db.allDayStats()
+                            Reminders.cancelShiftEnd(context)
                         }
                     },
-                    onStart = { db.start(System.currentTimeMillis()); reload() },
+                    onStart = {
+                        val e = db.start(System.currentTimeMillis())
+                        Reminders.schedulePrHonk(context, e.startedAt)
+                        reload()
+                    },
                     onLocationChange = { loc -> open?.let { db.setLocation(it.id, loc) } },
-                    onStop = { open?.let { db.stop(it.id, System.currentTimeMillis()) }; reload() },
-                    onDiscard = { open?.let { db.delete(it.id) }; reload() },
+                    onStop = {
+                        open?.let { db.stop(it.id, System.currentTimeMillis()) }
+                        Reminders.cancelPrHonk(context)
+                        reload()
+                    },
+                    onDiscard = {
+                        open?.let { db.delete(it.id) }
+                        Reminders.cancelPrHonk(context)
+                        reload()
+                    },
                     onOpenDays = { screen = Screen.Days },
                     onOpenNorm = { screen = Screen.NormCalc(shiftDayKey(), Screen.Main) },
                     onOpenContacts = { screen = Screen.Contacts },
+                    onOpenHotspots = { screen = Screen.Hotspots },
+                    onExport = { exporting = true },
+                    norm = norm,
                     onOpenStats = { screen = Screen.Stats },
                     onEdit = { editing = it },
                 )
@@ -252,6 +282,10 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     norm = lineFor(s.key),
                     onBack = { screen = Screen.Days },
                     onOpenNorm = { screen = Screen.NormCalc(s.key, s) },
+                    onExport = {
+                        val now = System.currentTimeMillis()
+                        exportReport(context, buildReport(reportRange(ReportPeriod.DAY, now, s.key), norm, logs, stats, now))
+                    },
                     onEdit = { editing = it },
                 )
                 is Screen.NormCalc -> NormScreen(
@@ -260,7 +294,11 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     norm = norm,
                     stats = stats[s.key],
                     lostMs = logs.filter { dayKey(it.startedAt) == s.key }.sumOf { it.durationMs },
-                    onSave = { st -> db.saveDayStats(st); stats = db.allDayStats() },
+                    onSave = { st ->
+                        db.saveDayStats(st)
+                        stats = db.allDayStats()
+                        Reminders.restore(context)
+                    },
                     onSaveNorm = { n -> normSettings.save(n); norm = n },
                     onBack = { screen = s.back },
                 )
@@ -273,14 +311,30 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     logoSpace = logoSpace.value,
                     onBack = { screen = Screen.Main },
                 )
+                Screen.Hotspots -> HotspotsScreen(
+                    logoSpace = logoSpace.value,
+                    logs = logs,
+                    onBack = { screen = Screen.Main },
+                )
             }
         }
+    }
+
+    if (exporting) {
+        ExportDialog(
+            onPick = { period ->
+                exporting = false
+                val now = System.currentTimeMillis()
+                exportReport(context, buildReport(reportRange(period, now), norm, logs, stats, now))
+            },
+            onDismiss = { exporting = false },
+        )
     }
 
     editing?.let { entry ->
         EditDialog(
             entry = entry,
-            onSave = { loc -> db.setLocation(entry.id, loc); editing = null; reload() },
+            onSave = { loc, note -> db.updateEntry(entry.id, loc, note); editing = null; reload() },
             onDelete = { db.delete(entry.id); editing = null; reload() },
             onDismiss = { editing = null },
         )
@@ -330,6 +384,9 @@ internal fun MainScreen(
     onOpenNorm: () -> Unit,
     onOpenContacts: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenHotspots: () -> Unit = {},
+    onExport: () -> Unit = {},
+    norm: Norm = Norm(),
     onEdit: (LogEntry) -> Unit,
 ) {
     val todayKey = dayKey(System.currentTimeMillis())
@@ -360,7 +417,7 @@ internal fun MainScreen(
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ShiftBar(shift, onShiftStart, onShiftEnd, onOpenNorm)
+        ShiftBar(shift, norm, onShiftStart, onShiftEnd, onOpenNorm)
         Spacer(Modifier.height(10.dp))
         IndustrialButton(
             onClick = onStart,
@@ -386,6 +443,11 @@ internal fun MainScreen(
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelButton("Stats", onOpenStats, Modifier.weight(1f))
+            PanelButton("Hotspots", onOpenHotspots, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelButton("Export", onExport, Modifier.weight(1f))
             PanelButton("Contacts", onOpenContacts, Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
@@ -672,6 +734,18 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
             }
             val end = e.stoppedAt?.let { formatTime(it) } ?: "…"
             Text("${formatTime(e.startedAt)} → $end", style = MaterialTheme.typography.bodySmall, color = Muted)
+            if (e.note.isNotBlank()) {
+                Text(
+                    "“${e.note}”",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    color = Ink,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            } else if (e.stoppedAt != null) {
+                Text("Tap to add a comment", style = MaterialTheme.typography.bodySmall, color = Muted.copy(alpha = 0.7f))
+            }
         }
         Text(
             formatDuration(e.durationMs),
@@ -740,6 +814,7 @@ private fun DayScreen(
     norm: NormLine?,
     onBack: () -> Unit,
     onOpenNorm: () -> Unit,
+    onExport: () -> Unit,
     onEdit: (LogEntry) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -748,7 +823,10 @@ private fun DayScreen(
         Spacer(Modifier.height(8.dp))
         TotalCard(title = "Shift total", entries = entries, extra = norm)
         Spacer(Modifier.height(8.dp))
-        PanelButton("Norm calculator for this day", onOpenNorm, Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelButton("Norm calculator", onOpenNorm, Modifier.weight(1.3f))
+            PanelButton("Export day", onExport, Modifier.weight(1f))
+        }
         Spacer(Modifier.height(8.dp))
         PanelCard(Modifier.fillMaxWidth().weight(1f)) {
             LogList(entries, onEdit, Modifier.fillMaxSize())
@@ -762,11 +840,12 @@ private fun DayScreen(
 @Composable
 private fun EditDialog(
     entry: LogEntry,
-    onSave: (String) -> Unit,
+    onSave: (String, String) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var parts by remember(entry.id) { mutableStateOf(parseLocation(entry.location)) }
+    var note by remember(entry.id) { mutableStateOf(entry.note) }
     var confirmDelete by remember { mutableStateOf(false) }
     val end = entry.stoppedAt?.let { formatTime(it) } ?: "…"
 
@@ -774,14 +853,24 @@ private fun EditDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit log") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${formatTime(entry.startedAt)} → $end   (${formatDuration(entry.durationMs)})")
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(300) },
+                    label = { Text("Comment") },
+                    placeholder = { Text("e.g. reach truck busy, nobody answered the radio") },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(12.dp))
                 LocationInput(parts = parts, autoFocus = false, onChange = { parts = it })
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(parts.asString()) }) { Text("Save") }
+            TextButton(onClick = { onSave(parts.asString(), note.trim()) }) { Text("Save") }
         },
         dismissButton = {
             Row {
@@ -791,6 +880,42 @@ private fun EditDialog(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
+    )
+}
+
+/** Pick the period to export: today, this week, this month or everything. */
+@Composable
+private fun ExportDialog(onPick: (ReportPeriod) -> Unit, onDismiss: () -> Unit) {
+    val now = System.currentTimeMillis()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export report") },
+        text = {
+            Column {
+                Text(
+                    "Makes a PDF report plus spreadsheet files (all waits, per day) and opens the share menu.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                ReportPeriod.values().forEach { p ->
+                    val r = reportRange(p, now)
+                    IndustrialButton(
+                        onClick = { onPick(p) },
+                        modifier = Modifier.fillMaxWidth().height(58.dp),
+                        rivets = false,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IndustrialLabel(p.label, fontSize = 15.sp)
+                            Text(r.subtitle, fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -887,7 +1012,9 @@ internal fun NormScreen(
     }
 
     fun save() {
-        onSave(draft)
+        // remember when the item count was entered, so live pace compares it with the right time
+        val itemsAt = if (itemCount != (stats?.items ?: 0)) System.currentTimeMillis() else stats?.itemsAt
+        onSave(draft.copy(itemsAt = itemsAt))
         focusManager.clearFocus()
         keyboard?.hide()
         Toast.makeText(context, "Saved: $itemCount items", Toast.LENGTH_SHORT).show()
@@ -1039,13 +1166,68 @@ internal fun NormScreen(
         }
         Spacer(Modifier.height(8.dp))
 
+        // Live pace (only while this day's shift is running)
+        val runningStart = shiftStart?.takeIf { shiftEnd == null && System.currentTimeMillis() - it < 20L * 3600_000L }
+        if (runningStart != null && itemCount > 0) {
+            var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(runningStart) {
+                while (true) {
+                    tick = System.currentTimeMillis()
+                    delay(30_000)
+                }
+            }
+            val itemsAt = if (itemCount != (stats?.items ?: 0)) tick else stats?.itemsAt
+            val pace = livePace(norm, itemCount, itemsAt, runningStart, tick)
+            if (pace != null) {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("LIVE PACE", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
+                        RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 44.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+                        val diff = itemCount - pace.targetThen.roundToInt()
+                        Text(
+                            "100% pace = ${pace.targetThen.roundToInt()} items by ${formatClock(itemsAt ?: tick)} · you have $itemCount " +
+                                "(${if (diff >= 0) "+$diff" else "$diff"})",
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        if (pace.itemsLeft == 0) {
+                            Text("100% for the full shift reached!", fontWeight = FontWeight.Bold, color = OkGreen)
+                        } else if (pace.neededPerHour != null) {
+                            Text(
+                                "Need ${pace.neededPerHour.roundToInt()} items/h until ${formatClock(pace.plannedEnd)} " +
+                                    "for 100% (${pace.itemsLeft} left)",
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                color = if (pace.neededPerHour <= norm.perHour) OkGreen else StopRed,
+                            )
+                        } else {
+                            Text("Planned shift end passed · ${pace.itemsLeft} short of 100%", fontWeight = FontWeight.Bold, color = StopRed)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                            Text("At this pace: ~${pace.projectedItems.roundToInt()} items → ", style = MaterialTheme.typography.bodyMedium)
+                            RatingText(formatPct(pace.projectedPct), pace.projectedPct, fontSize = 15.sp)
+                        }
+                        Text(
+                            "Breaks are spread evenly over the ${formatHm(norm.shiftMin)} shift. Update your items now and then to keep this accurate.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
         // Result
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (result == null) {
                     Text("Shift must be longer than the breaks.", color = StopRed)
                 } else {
-                    Text("RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
+                    Text(if (runningStart != null) "RATING · FULL SHIFT" else "RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
                     if (itemCount > 0) {
                         RatingText(
                             formatPct(result.pct),
@@ -1193,7 +1375,7 @@ private fun NormLineView(line: NormLine) {
 
 /** Shift start / end for the day, right under the logo. */
 @Composable
-private fun ShiftBar(shift: DayStats?, onShiftStart: () -> Unit, onShiftEnd: () -> Unit, onOpenNorm: () -> Unit) {
+private fun ShiftBar(shift: DayStats?, norm: Norm, onShiftStart: () -> Unit, onShiftEnd: () -> Unit, onOpenNorm: () -> Unit) {
     var confirmEnd by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val start = shift?.shiftStart
@@ -1221,6 +1403,19 @@ private fun ShiftBar(shift: DayStats?, onShiftStart: () -> Unit, onShiftEnd: () 
                     end == null -> {
                         Text("Shift since ${formatClock(start)}", fontWeight = FontWeight.Bold)
                         Text("${formatHm(((now - start) / 60000L).toInt())} on the clock", fontSize = 12.sp, color = Muted)
+                        val items = shift.items
+                        val pace = if (items > 0) livePace(norm, items, shift.itemsAt, start, now) else null
+                        if (pace != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pace ", fontSize = 12.sp, color = Muted)
+                                RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 13.sp)
+                                pace.neededPerHour?.let {
+                                    Text(" · need ${it.roundToInt()}/h", fontSize = 12.sp, color = Muted)
+                                }
+                            }
+                        } else {
+                            Text("Enter items under Norm for live pace", fontSize = 11.sp, color = Muted)
+                        }
                     }
                     else -> {
                         Text("Shift ${formatClock(start)}–${formatClock(end)}", fontWeight = FontWeight.Bold)

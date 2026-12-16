@@ -22,7 +22,7 @@ data class LogEntry(
  * START is pressed, so it survives the screen turning off, the app being closed,
  * or the phone restarting.
  */
-class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4) {
+class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -38,7 +38,8 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v2 added the norm calculator's per-day numbers, v3 overtime, v4 shift start/end.
+        // v2 added the norm calculator's per-day numbers, v3 overtime, v4 shift start/end,
+        // v5 the time the item count was last saved (for live pace).
         // Existing logs and days are always kept.
         if (oldVersion < 2) {
             createDayStats(db)
@@ -49,6 +50,7 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4
             db.execSQL("ALTER TABLE day_stats ADD COLUMN shift_start INTEGER")
             db.execSQL("ALTER TABLE day_stats ADD COLUMN shift_end INTEGER")
         }
+        if (oldVersion < 5) db.execSQL("ALTER TABLE day_stats ADD COLUMN items_at INTEGER")
     }
 
     private fun createDayStats(db: SQLiteDatabase) {
@@ -60,14 +62,15 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4
                 "break_min INTEGER NOT NULL DEFAULT 0, " +   // unused since v3
                 "overtime_min INTEGER NOT NULL DEFAULT 0, " + // only set by the old overtime button
                 "shift_start INTEGER, " +
-                "shift_end INTEGER)"
+                "shift_end INTEGER, " +
+                "items_at INTEGER)"
         )
     }
 
     fun allDayStats(): Map<String, DayStats> {
         val result = HashMap<String, DayStats>()
         readableDatabase.query(
-            "day_stats", arrayOf("day", "items", "overtime_min", "shift_start", "shift_end"),
+            "day_stats", arrayOf("day", "items", "overtime_min", "shift_start", "shift_end", "items_at"),
             null, null, null, null, null
         ).use { c ->
             while (c.moveToNext()) {
@@ -77,6 +80,7 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4
                     legacyOvertimeMin = c.getInt(2),
                     shiftStart = if (c.isNull(3)) null else c.getLong(3),
                     shiftEnd = if (c.isNull(4)) null else c.getLong(4),
+                    itemsAt = if (c.isNull(5)) null else c.getLong(5),
                 )
                 result[s.day] = s
             }
@@ -91,6 +95,7 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4
             put("overtime_min", s.legacyOvertimeMin)
             if (s.shiftStart != null) put("shift_start", s.shiftStart) else putNull("shift_start")
             if (s.shiftEnd != null) put("shift_end", s.shiftEnd) else putNull("shift_end")
+            if (s.itemsAt != null) put("items_at", s.itemsAt) else putNull("items_at")
         }
         writableDatabase.insertWithOnConflict("day_stats", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -113,6 +118,15 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 4
 
     fun setLocation(id: Long, location: String) {
         val values = ContentValues().apply { put("location", location) }
+        writableDatabase.update("logs", values, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Location + comment, from the edit dialog. */
+    fun updateEntry(id: Long, location: String, note: String) {
+        val values = ContentValues().apply {
+            put("location", location)
+            put("note", note)
+        }
         writableDatabase.update("logs", values, "id = ?", arrayOf(id.toString()))
     }
 

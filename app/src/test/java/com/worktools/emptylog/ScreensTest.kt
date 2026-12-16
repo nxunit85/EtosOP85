@@ -31,14 +31,14 @@ class ScreensTest {
     private val day = 24L * 3600_000L
 
     private val logs = listOf(
-        LogEntry(1, now - 3 * 3600_000L, now - 3 * 3600_000L + 412_000L, "7-334-PB", ""),
+        LogEntry(1, now - 3 * 3600_000L, now - 3 * 3600_000L + 412_000L, "7-334-PB", "Reach truck busy, waited at the dock"),
         LogEntry(2, now - 2 * 3600_000L, now - 2 * 3600_000L + 655_000L, "5-547-P4", ""),
         LogEntry(3, now - 3600_000L, now - 3600_000L + 298_000L, "7-334-PB", ""),
         LogEntry(4, now - day - 3600_000L, now - day - 3600_000L + 940_000L, "12-118-PD", ""),
         LogEntry(5, now - 2 * day, now - 2 * day + 510_000L, "5-226-P", ""),
     )
     private val stats = mapOf(
-        dayKey(now) to DayStats(dayKey(now), 1520, 0, shiftStart = now - 4 * 3600_000L),
+        dayKey(now) to DayStats(dayKey(now), 640, 0, shiftStart = now - 4 * 3600_000L, itemsAt = now - 10 * 60_000L),
         dayKey(now - day) to DayStats(dayKey(now - day), 1310, 0, now - day - 9 * 3600_000L, now - day - 3600_000L + 30 * 60_000L),
         dayKey(now - 2 * day) to DayStats(dayKey(now - 2 * day), 1180, 0),
     )
@@ -67,7 +67,7 @@ class ScreensTest {
         MainScreen(
             logoSpace = ls, open = null, logs = logs,
             todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
-            shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {},
+            shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
             onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
         )
@@ -78,7 +78,7 @@ class ScreensTest {
         MainScreen(
             logoSpace = ls, open = LogEntry(99, now - 754_000L, null, "5-547-P4", ""), logs = logs,
             todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
-            shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {},
+            shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
             onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
         )
@@ -88,6 +88,18 @@ class ScreensTest {
     fun norm() {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3000))
         frame { ls -> NormScreen(ls, dayKey(now - day), norm, stats[dayKey(now - day)], 940_000L, {}, {}, {}) }
+    }
+
+    @Test
+    fun norm_live() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3200))
+        frame { ls -> NormScreen(ls, dayKey(now), norm, stats[dayKey(now)], lostToday, {}, {}, {}) }
+    }
+
+    @Test
+    fun hotspots() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3000))
+        frame { ls -> HotspotsScreen(ls, logs, {}) }
     }
 
     @Test

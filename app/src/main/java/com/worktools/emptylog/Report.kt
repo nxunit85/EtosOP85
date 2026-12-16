@@ -1,0 +1,425 @@
+package com.worktools.emptylog
+
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+// ================================================================ Periods
+
+enum class ReportPeriod(val label: String) { DAY("Today"), WEEK("This week"), MONTH("This month"), ALL("All time") }
+
+/** Inclusive range of day keys (yyyy-MM-dd); null = open ended. */
+data class ReportRange(val fromKey: String?, val toKey: String?, val title: String, val subtitle: String, val fileTag: String)
+
+private fun keyOf(c: Calendar) = dayKey(c.timeInMillis)
+private fun fmt(pattern: String, ms: Long) = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
+
+fun reportRange(period: ReportPeriod, now: Long, day: String? = null): ReportRange {
+    val c = Calendar.getInstance()
+    c.timeInMillis = now
+    return when (period) {
+        ReportPeriod.DAY -> {
+            val key = day ?: dayKey(now)
+            ReportRange(key, key, "Daily report", dayLabel(key), "day-$key")
+        }
+        ReportPeriod.WEEK -> {
+            c.firstDayOfWeek = Calendar.MONDAY
+            c.minimalDaysInFirstWeek = 4 // ISO weeks
+            val week = c.get(Calendar.WEEK_OF_YEAR)
+            val diff = (c.get(Calendar.DAY_OF_WEEK) - Calendar.MONDAY + 7) % 7
+            c.add(Calendar.DAY_OF_YEAR, -diff)
+            val from = keyOf(c)
+            val fromMs = c.timeInMillis
+            c.add(Calendar.DAY_OF_YEAR, 6)
+            val to = keyOf(c)
+            ReportRange(
+                from, to, "Weekly report",
+                "Week $week · ${fmt("dd.MM.yyyy", fromMs)} – ${fmt("dd.MM.yyyy", c.timeInMillis)}",
+                "week-${fmt("yyyy", fromMs)}-${"%02d".format(week)}",
+            )
+        }
+        ReportPeriod.MONTH -> {
+            c.set(Calendar.DAY_OF_MONTH, 1)
+            val from = keyOf(c)
+            val label = fmt("MMMM yyyy", c.timeInMillis)
+            c.set(Calendar.DAY_OF_MONTH, c.getActualMaximum(Calendar.DAY_OF_MONTH))
+            ReportRange(from, keyOf(c), "Monthly report", label, "month-${from.substring(0, 7)}")
+        }
+        ReportPeriod.ALL -> ReportRange(null, null, "Full report", "All logged data", "all")
+    }
+}
+
+private fun ReportRange.contains(key: String) = (fromKey == null || key >= fromKey) && (toKey == null || key <= toKey)
+
+// ================================================================ Data
+
+data class ReportDay(
+    val key: String,
+    val stats: DayStats?,
+    val logs: List<LogEntry>,
+    val workMin: Int,
+    val pct: Double?,
+    val adjustedPct: Double?,
+    val lostMs: Long,
+)
+
+data class Report(
+    val range: ReportRange,
+    val generatedAt: Long,
+    val norm: Norm,
+    val days: List<ReportDay>,          // oldest first
+    val logs: List<LogEntry>,           // finished waits, oldest first
+    val daysWithItems: Int,
+    val items: Int,
+    val workMin: Int,
+    val pct: Double?,
+    val adjustedPct: Double?,
+    val lostMs: Long,
+    val avgWaitMs: Long?,
+    val longest: LogEntry?,
+    val lostItems: Double,
+    val topLocations: List<LocationStat>,
+    val topAisles: List<LocationStat>,
+)
+
+fun buildReport(range: ReportRange, norm: Norm, allLogs: List<LogEntry>, allStats: Map<String, DayStats>, now: Long): Report {
+    val logs = allLogs.filter { it.stoppedAt != null && range.contains(dayKey(it.startedAt)) }.sortedBy { it.startedAt }
+    val logsByDay = logs.groupBy { dayKey(it.startedAt) }
+    val keys = (logsByDay.keys + allStats.values
+        .filter { range.contains(it.day) && (it.items > 0 || it.shiftStart != null) }
+        .map { it.day }).toSortedSet()
+
+    var items = 0
+    var target = 0.0
+    var adjustedTarget = 0.0
+    var work = 0
+    val days = keys.map { k ->
+        val st = allStats[k]
+        val dayLogs = logsByDay[k].orEmpty()
+        val lost = dayLogs.sumOf { it.durationMs }
+        val wm = workMinutes(norm, st)
+        val r = if (st != null && st.items > 0) computeNorm(norm, st.items, wm, lost) else null
+        if (r != null) {
+            items += st!!.items
+            work += wm
+            target += r.target
+            adjustedTarget += norm.perHour * (r.netMin - r.lostMin).coerceAtLeast(0.0) / 60.0
+        }
+        ReportDay(k, st, dayLogs, wm, r?.pct, if (r != null && lost > 0) r.adjustedPct else r?.pct, lost)
+    }
+
+    val lost = logs.sumOf { it.durationMs }
+    val located = logs.filter { isValidLocation(it.location) }
+    fun top(groups: Map<String, List<LogEntry>>, n: Int) = groups
+        .map { (k, v) -> LocationStat(k, v.size, v.sumOf { it.durationMs }) }
+        .sortedWith(compareByDescending<LocationStat> { it.count }.thenByDescending { it.totalMs })
+        .take(n)
+
+    return Report(
+        range = range,
+        generatedAt = now,
+        norm = norm,
+        days = days,
+        logs = logs,
+        daysWithItems = days.count { it.pct != null },
+        items = items,
+        workMin = work,
+        pct = if (target > 0) items / target * 100.0 else null,
+        adjustedPct = if (adjustedTarget > 0) items / adjustedTarget * 100.0 else null,
+        lostMs = lost,
+        avgWaitMs = if (logs.isNotEmpty()) lost / logs.size else null,
+        longest = logs.maxByOrNull { it.durationMs },
+        lostItems = norm.perHour * (lost / 60000.0) / 60.0,
+        topLocations = top(located.groupBy { it.location }, 5),
+        topAisles = top(located.groupBy { "Aisle " + it.location.substringBefore("-") }, 3),
+    )
+}
+
+// ================================================================ CSV (opens in Excel / Google Sheets)
+
+private fun csvField(s: String): String =
+    if (s.any { it == ';' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+
+private fun csv(rows: List<List<String>>): String =
+    "﻿" + rows.joinToString("\r\n") { r -> r.joinToString(";") { csvField(it) } } + "\r\n"
+
+private fun minutes(ms: Long) = String.format(Locale.getDefault(), "%.1f", ms / 60000.0)
+
+fun waitsCsv(report: Report): String = csv(
+    listOf(listOf("Date", "Start", "End", "Location", "Wait (min)", "Wait", "Comment")) +
+        report.logs.map { e ->
+            listOf(
+                fmt("dd.MM.yyyy", e.startedAt),
+                formatTime(e.startedAt),
+                e.stoppedAt?.let { formatTime(it) } ?: "",
+                e.location,
+                minutes(e.durationMs),
+                formatDuration(e.durationMs),
+                e.note,
+            )
+        },
+)
+
+fun daysCsv(report: Report): String = csv(
+    listOf(
+        listOf(
+            "Date", "Shift start", "Shift end", "Working time", "Items",
+            "Norm %", "Norm excl. PR waits %", "Empty locations", "Time lost (min)",
+        ),
+    ) + report.days.map { d ->
+        listOf(
+            dayLabel(d.key),
+            d.stats?.shiftStart?.let { formatClock(it) } ?: "",
+            d.stats?.shiftEnd?.let { formatClock(it) } ?: "",
+            formatHm(d.workMin),
+            (d.stats?.items ?: 0).toString(),
+            d.pct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
+            d.adjustedPct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
+            d.logs.size.toString(),
+            minutes(d.lostMs),
+        )
+    },
+)
+
+// ================================================================ Page layout (drawn onto a PDF on the phone)
+
+/** Minimal drawing surface, so the same layout can be drawn to a PDF (phone) or to images (preview tests). */
+interface ReportCanvas {
+    val width: Float
+    val height: Float
+    fun newPage()
+    fun text(x: Float, y: Float, s: String, size: Float, bold: Boolean = false, color: Int = INK, right: Boolean = false)
+    fun textWidth(s: String, size: Float, bold: Boolean = false): Float
+    fun rect(x: Float, y: Float, w: Float, h: Float, color: Int)
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int = RULE, width: Float = 0.6f)
+
+    companion object {
+        const val INK = 0xFF111111.toInt()
+        const val MUTED = 0xFF5F6368.toInt()
+        const val RULE = 0xFFCCCCCC.toInt()
+        const val BAND = 0xFF141414.toInt()
+        const val YELLOW = 0xFFFFC400.toInt()
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val ZEBRA = 0xFFF4F5F7.toInt()
+        const val GREEN = 0xFF2E7D32.toInt()
+        const val ORANGE = 0xFFE8641E.toInt()
+        const val RED = 0xFFD84315.toInt()
+        const val BLUE = 0xFF1E4FA3.toInt()
+    }
+}
+
+private fun ratingInk(p: Double?): Int = when {
+    p == null -> ReportCanvas.MUTED
+    p >= 90.0 -> ReportCanvas.GREEN
+    p >= 75.0 -> ReportCanvas.ORANGE
+    else -> ReportCanvas.RED
+}
+
+private fun pctText(p: Double?) = p?.let { formatPct(it) } ?: "—"
+
+/** Draws the whole report, adding pages as needed. */
+fun drawReport(r: Report, c: ReportCanvas) {
+    val m = 36f
+    val bottom = c.height - 40f
+    var page = 1
+    var y: Float
+
+    fun footer() {
+        c.line(m, c.height - 30f, c.width - m, c.height - 30f)
+        c.text(m, c.height - 18f, "Empty Log · ${r.range.title} · ${r.range.subtitle}", 7.5f, color = ReportCanvas.MUTED)
+        c.text(c.width - m, c.height - 18f, "Page $page", 7.5f, color = ReportCanvas.MUTED, right = true)
+    }
+
+    fun nextPage(): Float {
+        footer()
+        c.newPage()
+        page++
+        return m
+    }
+
+    // ---- header band
+    c.rect(0f, 0f, c.width, 86f, ReportCanvas.BAND)
+    for (i in 0 until 40) { // hazard stripe
+        val x = i * 16f
+        c.rect(x, 86f, 8f, 5f, ReportCanvas.YELLOW)
+    }
+    c.text(m, 36f, "EMPTY LOCATION REPORT", 20f, bold = true, color = ReportCanvas.YELLOW)
+    c.text(m, 58f, "${r.range.title} · ${r.range.subtitle}", 11f, color = ReportCanvas.WHITE)
+    c.text(m, 75f, "Generated ${fmt("dd.MM.yyyy HH:mm", r.generatedAt)}", 8f, color = 0xFFBBBBBB.toInt())
+    y = 112f
+
+    // ---- summary
+    fun section(title: String) {
+        if (y + 40f > bottom) y = nextPage()
+        c.text(m, y, title.uppercase(), 10f, bold = true, color = ReportCanvas.BLUE)
+        c.line(m, y + 4f, c.width - m, y + 4f, ReportCanvas.BLUE, 1f)
+        y += 18f
+    }
+
+    section("Summary")
+    val col2 = m + (c.width - 2 * m) / 2f
+    val summaryLeft = listOf(
+        "Norm rating" to pctText(r.pct),
+        "Rating excl. PR waits" to pctText(r.adjustedPct),
+        "Days with items" to r.daysWithItems.toString(),
+        "Items picked" to r.items.toString(),
+        "Working time" to formatHm(r.workMin),
+    )
+    val summaryRight = listOf(
+        "Empty locations" to r.logs.size.toString(),
+        "Time lost waiting for PR" to formatDuration(r.lostMs),
+        "≈ items lost at norm pace" to Math.round(r.lostItems).toString(),
+        "Average wait" to (r.avgWaitMs?.let { formatDuration(it) } ?: "—"),
+        "Longest wait" to (r.longest?.let { formatDuration(it.durationMs) + " · " + it.location.ifBlank { "?" } } ?: "—"),
+    )
+    for (i in summaryLeft.indices) {
+        val (l1, v1) = summaryLeft[i]
+        val (l2, v2) = summaryRight[i]
+        val color1 = if (i == 0) ratingInk(r.pct) else if (i == 1) ratingInk(r.adjustedPct) else ReportCanvas.INK
+        c.text(m, y, l1, 9f, color = ReportCanvas.MUTED)
+        c.text(col2 - 16f, y, v1, 10f, bold = true, color = color1, right = true)
+        c.text(col2 + 8f, y, l2, 9f, color = ReportCanvas.MUTED)
+        c.text(c.width - m, y, v2, 10f, bold = true, right = true)
+        y += 16f
+    }
+    c.text(
+        m, y + 2f,
+        "Norm: ${r.norm.items} items in ${formatHm(r.norm.netMin)} working time (${formatOne(r.norm.perHour)}/h). " +
+            "\"Excl. PR waits\" takes the logged waiting time out of the working time.",
+        7.5f, color = ReportCanvas.MUTED,
+    )
+    y += 22f
+
+    // ---- generic table
+    data class Col(val title: String, val x: Float, val w: Float, val right: Boolean = false)
+
+    fun table(cols: List<Col>, rows: List<List<Pair<String, Int>>>, rowH: Float = 15f, wrapLast: Boolean = false) {
+        fun header() {
+            c.rect(m, y - 10f, c.width - 2 * m, 15f, ReportCanvas.BAND)
+            cols.forEach { col ->
+                c.text(if (col.right) col.x + col.w else col.x, y, col.title, 7.5f, bold = true, color = ReportCanvas.YELLOW, right = col.right)
+            }
+            y += 15f
+        }
+        header()
+        rows.forEachIndexed { idx, row ->
+            // wrap the last column (comments) into several lines if needed
+            val last = cols.last()
+            val lines = if (wrapLast) wrap(row.last().first, last.w, 8f, c) else listOf(row.last().first)
+            val h = rowH + (lines.size - 1) * 10f
+            if (y + h > bottom) {
+                y = nextPage()
+                header()
+            }
+            if (idx % 2 == 1) c.rect(m, y - 10.5f, c.width - 2 * m, h, ReportCanvas.ZEBRA)
+            cols.forEachIndexed { i, col ->
+                val (txt, color) = row[i]
+                if (i == cols.lastIndex && wrapLast) {
+                    lines.forEachIndexed { li, l -> c.text(col.x, y + li * 10f, l, 8f, color = color) }
+                } else {
+                    c.text(if (col.right) col.x + col.w else col.x, y, txt, 8.5f, color = color, right = col.right, bold = i == 0)
+                }
+            }
+            y += h
+        }
+        y += 10f
+    }
+
+    // ---- per day
+    if (r.days.isNotEmpty()) {
+        section("Per day")
+        val w = c.width - 2 * m
+        val cols = listOf(
+            Col("Date", m + 4f, 0.2f * w),
+            Col("Shift", m + 0.2f * w, 0.16f * w),
+            Col("Work", m + 0.36f * w, 0.08f * w, true),
+            Col("Items", m + 0.44f * w, 0.09f * w, true),
+            Col("Norm", m + 0.53f * w, 0.11f * w, true),
+            Col("Excl. waits", m + 0.64f * w, 0.13f * w, true),
+            Col("Empty", m + 0.77f * w, 0.08f * w, true),
+            Col("Lost", m + 0.85f * w, 0.14f * w, true),
+        )
+        table(cols, r.days.map { d ->
+            listOf(
+                dayLabel(d.key) to ReportCanvas.INK,
+                (shiftText(d.stats) ?: "—") to ReportCanvas.MUTED,
+                formatHm(d.workMin) to ReportCanvas.INK,
+                (d.stats?.items?.takeIf { it > 0 }?.toString() ?: "—") to ReportCanvas.INK,
+                pctText(d.pct) to ratingInk(d.pct),
+                pctText(d.adjustedPct) to ratingInk(d.adjustedPct),
+                d.logs.size.toString() to ReportCanvas.INK,
+                formatDuration(d.lostMs) to (if (d.lostMs > 0) ReportCanvas.ORANGE else ReportCanvas.MUTED),
+            )
+        })
+    }
+
+    // ---- every wait
+    section("Empty locations (PR waits)")
+    if (r.logs.isEmpty()) {
+        c.text(m, y, "No empty locations logged in this period.", 9f, color = ReportCanvas.MUTED)
+        y += 20f
+    } else {
+        val w = c.width - 2 * m
+        val cols = listOf(
+            Col("Date", m + 4f, 0.13f * w),
+            Col("Start", m + 0.13f * w, 0.1f * w),
+            Col("End", m + 0.23f * w, 0.1f * w),
+            Col("Location", m + 0.33f * w, 0.15f * w),
+            Col("Wait", m + 0.48f * w, 0.1f * w, true),
+            Col("Comment", m + 0.61f * w, 0.39f * w - 4f),
+        )
+        table(cols, r.logs.map { e ->
+            listOf(
+                fmt("dd.MM.yy", e.startedAt) to ReportCanvas.INK,
+                formatTime(e.startedAt) to ReportCanvas.MUTED,
+                (e.stoppedAt?.let { formatTime(it) } ?: "") to ReportCanvas.MUTED,
+                e.location.ifBlank { "—" } to (if (isValidLocation(e.location)) ReportCanvas.BLUE else ReportCanvas.RED),
+                formatDuration(e.durationMs) to ReportCanvas.INK,
+                e.note to ReportCanvas.INK,
+            )
+        }, wrapLast = true)
+    }
+
+    // ---- hotspots
+    if (r.topLocations.isNotEmpty()) {
+        section("Most often empty")
+        val w = c.width - 2 * m
+        val maxCount = r.topLocations.maxOf { it.count }.coerceAtLeast(1)
+        (r.topLocations + r.topAisles).forEach { ls ->
+            if (y + 16f > bottom) y = nextPage()
+            c.text(m + 4f, y, ls.location, 9f, bold = true)
+            val barX = m + 0.22f * w
+            val barW = 0.5f * w * ls.count / maxCount
+            c.rect(barX, y - 8f, barW.coerceAtLeast(2f), 9f, if (ls.location.startsWith("Aisle")) ReportCanvas.ORANGE else ReportCanvas.BLUE)
+            c.text(c.width - m, y, "${ls.count}× · ${formatDuration(ls.totalMs)}", 9f, right = true)
+            y += 15f
+        }
+    }
+    footer()
+}
+
+/** Splits [s] into lines that fit [maxW]. */
+private fun wrap(s: String, maxW: Float, size: Float, c: ReportCanvas): List<String> {
+    if (s.isBlank()) return listOf("")
+    val out = ArrayList<String>()
+    s.split("\n").forEach { para ->
+        var line = ""
+        para.split(" ").forEach { word ->
+            val t = if (line.isEmpty()) word else "$line $word"
+            if (c.textWidth(t, size) <= maxW) line = t
+            else {
+                if (line.isNotEmpty()) out.add(line)
+                line = word
+                while (c.textWidth(line, size) > maxW && line.length > 1) { // very long word
+                    var cut = line.length - 1
+                    while (cut > 1 && c.textWidth(line.substring(0, cut), size) > maxW) cut--
+                    out.add(line.substring(0, cut))
+                    line = line.substring(cut)
+                }
+            }
+        }
+        out.add(line)
+    }
+    return out
+}

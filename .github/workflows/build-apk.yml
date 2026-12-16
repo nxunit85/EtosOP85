@@ -59,6 +59,7 @@ jobs:
           chmod +x gradlew
           ./gradlew recordPaparazziDebug
           cd app/src/test/snapshots/images && zip -q "$GITHUB_WORKSPACE/screens.zip" *.png
+          cd "$GITHUB_WORKSPACE/app/build/report-preview" && zip -q "$GITHUB_WORKSPACE/screens.zip" *
 
       - name: Publish screenshots
         env:

@@ -64,4 +64,35 @@ class LogicTest {
         assertEquals(8 * 60 + 30, ((end - start) / 60000L).toInt())
         assertEquals(450, workMinutes(Norm(), DayStats(key, 0, 0, start, end)))
     }
+
+    @Test
+    fun livePaceMath() {
+        val norm = Norm() // 1400 in 7:30, 8:30 shift
+        val key = "2026-12-16"
+        val start = timeOnDay(key, 6, 0)
+        val at = timeOnDay(key, 10, 15) // 4:15 on the clock = 3:45 working (breaks spread evenly)
+        val p = livePace(norm, 700, at, start, at)!!
+        assertEquals(225.0, p.workedMin, 0.01)
+        assertEquals(700.0, p.targetThen, 0.5)
+        assertEquals(100.0, p.pctSoFar, 0.1)
+        assertEquals(700, p.itemsLeft)
+        // 4:15 left on the clock = 3:45 working; 700 items in 3:45 = 186.7/h, the norm pace
+        assertEquals(norm.perHour, p.neededPerHour!!, 0.1)
+        assertEquals(100.0, p.projectedPct, 0.1)
+        assertEquals(timeOnDay(key, 14, 30), p.plannedEnd)
+    }
+
+    @Test
+    fun reportRanges() {
+        val now = timeOnDay("2026-12-16", 15, 0) // a Wednesday
+        val w = reportRange(ReportPeriod.WEEK, now)
+        assertEquals("2026-12-14", w.fromKey)
+        assertEquals("2026-12-20", w.toKey)
+        val m = reportRange(ReportPeriod.MONTH, now)
+        assertEquals("2026-12-01", m.fromKey)
+        assertEquals("2026-12-31", m.toKey)
+        val d = reportRange(ReportPeriod.DAY, now)
+        assertEquals("2026-12-16", d.fromKey)
+        assertEquals(null, reportRange(ReportPeriod.ALL, now).fromKey)
+    }
 }
