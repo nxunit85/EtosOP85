@@ -1360,7 +1360,7 @@ internal fun NormScreen(
 @Composable
 private fun NormLineView(line: NormLine) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Norm ", fontSize = 13.sp, color = Muted)
+        Text(if (line.live) "Pace so far " else "Norm ", fontSize = 13.sp, color = Muted)
         RatingText(formatPct(line.pct), line.pct, fontSize = 15.sp)
     }
     if (line.adjustedPct != null) {

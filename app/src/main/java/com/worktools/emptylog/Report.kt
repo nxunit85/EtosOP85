@@ -385,7 +385,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
     if (r.topLocations.isNotEmpty()) {
         section("Most often empty")
         val w = c.width - 2 * m
-        val maxCount = r.topLocations.maxOf { it.count }.coerceAtLeast(1)
+        val maxCount = (r.topLocations + r.topAisles).maxOf { it.count }.coerceAtLeast(1)
         (r.topLocations + r.topAisles).forEach { ls ->
             if (y + 16f > bottom) y = nextPage()
             c.text(m + 4f, y, ls.location, 9f, bold = true)

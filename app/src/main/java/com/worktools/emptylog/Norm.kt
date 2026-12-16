@@ -69,11 +69,24 @@ fun computeNorm(norm: Norm, items: Int, workMin: Int, lostMs: Long): NormResult?
 }
 
 /** Rating summary for a day card: raw rating, and rating with PR waiting time left out (null if no waits). */
-data class NormLine(val items: Int, val workMin: Int, val shiftText: String?, val pct: Double, val adjustedPct: Double?)
+data class NormLine(
+    val items: Int,
+    val workMin: Int,
+    val shiftText: String?,
+    val pct: Double,
+    val adjustedPct: Double?,
+    val live: Boolean = false,   // shift still running: pct is the pace so far, not the full-shift rating
+)
 
 /** Null if no items were entered for that day. */
-fun normLine(norm: Norm, stats: DayStats?, lostMs: Long): NormLine? {
+fun normLine(norm: Norm, stats: DayStats?, lostMs: Long, now: Long = System.currentTimeMillis()): NormLine? {
     if (stats == null || stats.items <= 0) return null
+    val start = stats.shiftStart
+    if (start != null && stats.shiftEnd == null && now - start < 20L * 3600_000L) {
+        livePace(norm, stats.items, stats.itemsAt, start, now)?.let { p ->
+            return NormLine(stats.items, workMinutes(norm, stats), shiftText(stats), p.pctSoFar, null, live = true)
+        }
+    }
     val work = workMinutes(norm, stats)
     val r = computeNorm(norm, stats.items, work, lostMs) ?: return null
     return NormLine(stats.items, work, shiftText(stats), r.pct, if (lostMs > 0) r.adjustedPct else null)
