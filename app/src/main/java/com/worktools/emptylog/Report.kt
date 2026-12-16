@@ -227,7 +227,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
 
     fun footer() {
         c.line(m, c.height - 30f, c.width - m, c.height - 30f)
-        c.text(m, c.height - 18f, "Empty Log · ${r.range.title} · ${r.range.subtitle}", 7.5f, color = ReportCanvas.MUTED)
+        c.text(m, c.height - 18f, "Empty Log · ${r.range.title} · ${r.range.subtitle} · $SIGNATURE", 7.5f, color = ReportCanvas.MUTED)
         c.text(c.width - m, c.height - 18f, "Page $page", 7.5f, color = ReportCanvas.MUTED, right = true)
     }
 
@@ -247,6 +247,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
     c.text(m, 36f, "EMPTY LOCATION REPORT", 20f, bold = true, color = ReportCanvas.YELLOW)
     c.text(m, 58f, "${r.range.title} · ${r.range.subtitle}", 11f, color = ReportCanvas.WHITE)
     c.text(m, 75f, "Generated ${fmt("dd.MM.yyyy HH:mm", r.generatedAt)}", 8f, color = 0xFFBBBBBB.toInt())
+    c.text(c.width - m, 75f, SIGNATURE, 9f, bold = true, color = ReportCanvas.YELLOW, right = true)
     y = 112f
 
     // ---- summary

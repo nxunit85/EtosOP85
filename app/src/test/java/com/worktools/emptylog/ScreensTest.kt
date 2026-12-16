@@ -103,6 +103,26 @@ class ScreensTest {
     }
 
     @Test
+    fun qr() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 1500))
+        frame { ls -> QrScreen(ls, "5-547-P4", {}) }
+    }
+
+    @Test
+    fun main_idle_tall() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 1700))
+        frame { ls ->
+            MainScreen(
+                logoSpace = ls, open = null, logs = logs,
+                todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
+                shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
+                onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
+                onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
+            )
+        }
+    }
+
+    @Test
     fun days() = frame { ls ->
         DaysScreen(ls, logs, { k -> normLine(norm, stats[k], logs.filter { dayKey(it.startedAt) == k }.sumOf { it.durationMs }) }, {}, {})
     }

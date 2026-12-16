@@ -170,6 +170,7 @@ private sealed class Screen {
     object Contacts : Screen()
     object Stats : Screen()
     object Hotspots : Screen()
+    object Qr : Screen()
 }
 
 @Composable
@@ -263,6 +264,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onOpenNorm = { screen = Screen.NormCalc(shiftDayKey(), Screen.Main) },
                     onOpenContacts = { screen = Screen.Contacts },
                     onOpenHotspots = { screen = Screen.Hotspots },
+                    onOpenQr = { screen = Screen.Qr },
                     onExport = { exporting = true },
                     norm = norm,
                     onOpenStats = { screen = Screen.Stats },
@@ -314,6 +316,11 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                 Screen.Hotspots -> HotspotsScreen(
                     logoSpace = logoSpace.value,
                     logs = logs,
+                    onBack = { screen = Screen.Main },
+                )
+                Screen.Qr -> QrScreen(
+                    logoSpace = logoSpace.value,
+                    lastLocation = logs.firstOrNull { isValidLocation(it.location) }?.location,
                     onBack = { screen = Screen.Main },
                 )
             }
@@ -385,6 +392,7 @@ internal fun MainScreen(
     onOpenContacts: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenHotspots: () -> Unit = {},
+    onOpenQr: () -> Unit = {},
     onExport: () -> Unit = {},
     norm: Norm = Norm(),
     onEdit: (LogEntry) -> Unit,
@@ -448,8 +456,10 @@ internal fun MainScreen(
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelButton("Export", onExport, Modifier.weight(1f))
-            PanelButton("Contacts", onOpenContacts, Modifier.weight(1f))
+            PanelButton("QR code", onOpenQr, Modifier.weight(1f))
         }
+        Spacer(Modifier.height(6.dp))
+        PanelButton("Contacts", onOpenContacts, Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         PanelCard(Modifier.fillMaxWidth()) {
             if (today.isEmpty()) {
@@ -461,6 +471,7 @@ internal fun MainScreen(
                 }
             }
         }
+        Signature()
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -1454,5 +1465,19 @@ private fun ShiftBar(shift: DayStats?, norm: Norm, onShiftStart: () -> Unit, onS
                 TextButton(onClick = { confirmEnd = false }) { Text("Cancel") }
             },
         )
+    }
+}
+
+/** "By: Operator85" stamp. */
+@Composable
+internal fun Signature(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .background(Gunmetal.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        ) {
+            Text(SIGNATURE.uppercase(), fontFamily = Stencil, fontSize = 12.sp, letterSpacing = 1.sp, color = HazardYellow)
+        }
     }
 }
