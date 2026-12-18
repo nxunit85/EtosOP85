@@ -95,4 +95,35 @@ class LogicTest {
         assertEquals("2026-12-16", d.fromKey)
         assertEquals(null, reportRange(ReportPeriod.ALL, now).fromKey)
     }
+
+    @Test
+    fun runningShiftNotCountedInStats() {
+        val norm = Norm()
+        val now = timeOnDay("2026-12-18", 9, 30)
+        val y = "2026-12-17"
+        val t = "2026-12-18"
+        val stats = mapOf(
+            // yesterday: finished shift, exactly 100%
+            y to DayStats(y, 1400, 0, timeOnDay(y, 6, 0), timeOnDay(y, 14, 30)),
+            // today: shift running since 06:00, only 300 items so far
+            t to DayStats(t, 300, 0, timeOnDay(t, 6, 0), null, itemsAt = now),
+        )
+        val s = computeStats(norm, emptyList(), stats, now)
+        val all = s.periods.first { it.label == "All time" }
+        assertEquals(1, all.days)
+        assertEquals(100.0, all.rawPct!!, 0.01)
+        assertEquals(1400, s.totalItems)
+        assertEquals(t, s.running!!.day)
+        assertEquals(null, s.periods.first { it.label == "Today" }.rawPct)
+
+        // the report lists today but doesn't count it
+        val r = buildReport(reportRange(ReportPeriod.ALL, now), norm, emptyList(), stats, now)
+        assertEquals(100.0, r.pct!!, 0.01)
+        assertTrue(r.days.first { it.key == t }.inProgress)
+
+        // once the shift has ended, today counts
+        val ended = stats + (t to stats.getValue(t).copy(shiftEnd = timeOnDay(t, 14, 30), items = 1400))
+        val s2 = computeStats(norm, emptyList(), ended, timeOnDay(t, 15, 0))
+        assertEquals(2, s2.periods.first { it.label == "All time" }.days)
+    }
 }

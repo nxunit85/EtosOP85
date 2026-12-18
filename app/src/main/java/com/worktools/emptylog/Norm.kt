@@ -28,6 +28,13 @@ data class DayStats(
 }
 
 /**
+ * True while this day's shift is running (started, not ended, started less than 20 h ago).
+ * Such a day isn't counted in ratings/averages yet, so they don't drop mid-shift.
+ */
+fun DayStats.inProgress(now: Long = System.currentTimeMillis()): Boolean =
+    shiftStart != null && shiftEnd == null && now - shiftStart < 20L * 3600_000L
+
+/**
  * Working time used for the rating:
  * - shift start and end recorded: (end - start) - breaks from the norm settings
  * - otherwise: the standard norm working time (7:30), plus old-style overtime if a day still has it.

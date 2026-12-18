@@ -44,6 +44,8 @@ data class DayRating(val day: String, val pct: Double, val adjustedPct: Double?)
 data class LocationStat(val location: String, val count: Int, val totalMs: Long)
 
 data class AllStats(
+    val running: DayStats?,          // today's shift if still running (not counted yet)
+    val runningPace: LivePace?,
     val periods: List<PeriodStats>,
     val totalItems: Int,
     val daysWithItems: Int,
@@ -72,7 +74,9 @@ private fun dayKeyDaysAgo(now: Long, daysAgo: Int): String {
 
 fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>, now: Long): AllStats {
     val lostByDay = logs.groupBy { dayKey(it.startedAt) }.mapValues { e -> e.value.sumOf { it.durationMs } }
-    val workedDays = stats.values.filter { it.items > 0 }.sortedBy { it.day }
+    // A day only counts once its shift has ended, so mid-shift numbers don't drag the averages down.
+    val running = stats.values.filter { it.inProgress(now) }.maxByOrNull { it.shiftStart!! }
+    val workedDays = stats.values.filter { it.items > 0 && !it.inProgress(now) }.sortedBy { it.day }
 
     fun period(label: String, fromKey: String?): PeriodStats {
         val days = workedDays.filter { fromKey == null || it.day >= fromKey }
@@ -114,6 +118,8 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
         .take(3)
 
     return AllStats(
+        running = running,
+        runningPace = running?.takeIf { it.items > 0 }?.let { livePace(norm, it.items, it.itemsAt, it.shiftStart!!, now) },
         periods = listOf(
             period("Today", dayKeyDaysAgo(now, 0)),
             period("Last 7 days", dayKeyDaysAgo(now, 6)),
@@ -181,6 +187,28 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         Spacer(Modifier.height(logoSpace.dp))
         ScreenHeader("Stats", onBack)
         Spacer(Modifier.height(8.dp))
+
+        // Running shift: explain why today isn't in the numbers yet, and show the live pace instead.
+        data.running?.let { r ->
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Shift running since ${formatClock(r.shiftStart!!)}", fontWeight = FontWeight.Bold)
+                    Text(
+                        "${dayLabel(r.day)} isn't counted in the ratings and averages below until you press END SHIFT.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                    data.runningPace?.let { p ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            Text("Pace so far ", color = Muted, fontSize = 14.sp)
+                            RatingText(formatPct(p.pctSoFar), p.pctSoFar, fontSize = 16.sp)
+                            p.neededPerHour?.let { Text(" · need ${it.roundToInt()}/h", color = Muted, fontSize = 14.sp) }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
 
         // Ratings per period
         PanelCard(Modifier.fillMaxWidth()) {

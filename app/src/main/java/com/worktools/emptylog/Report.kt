@@ -62,6 +62,7 @@ data class ReportDay(
     val pct: Double?,
     val adjustedPct: Double?,
     val lostMs: Long,
+    val inProgress: Boolean = false,   // shift still running: listed, but not counted in the ratings yet
 )
 
 data class Report(
@@ -99,14 +100,15 @@ fun buildReport(range: ReportRange, norm: Norm, allLogs: List<LogEntry>, allStat
         val dayLogs = logsByDay[k].orEmpty()
         val lost = dayLogs.sumOf { it.durationMs }
         val wm = workMinutes(norm, st)
-        val r = if (st != null && st.items > 0) computeNorm(norm, st.items, wm, lost) else null
+        val running = st?.inProgress(now) == true
+        val r = if (st != null && st.items > 0 && !running) computeNorm(norm, st.items, wm, lost) else null
         if (r != null) {
             items += st!!.items
             work += wm
             target += r.target
             adjustedTarget += norm.perHour * (r.netMin - r.lostMin).coerceAtLeast(0.0) / 60.0
         }
-        ReportDay(k, st, dayLogs, wm, r?.pct, if (r != null && lost > 0) r.adjustedPct else r?.pct, lost)
+        ReportDay(k, st, dayLogs, wm, r?.pct, if (r != null && lost > 0) r.adjustedPct else r?.pct, lost, running)
     }
 
     val lost = logs.sumOf { it.durationMs }
@@ -171,7 +173,7 @@ fun daysCsv(report: Report): String = csv(
         listOf(
             dayLabel(d.key),
             d.stats?.shiftStart?.let { formatClock(it) } ?: "",
-            d.stats?.shiftEnd?.let { formatClock(it) } ?: "",
+            if (d.inProgress) "running" else d.stats?.shiftEnd?.let { formatClock(it) } ?: "",
             formatHm(d.workMin),
             (d.stats?.items ?: 0).toString(),
             d.pct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
@@ -291,6 +293,10 @@ fun drawReport(r: Report, c: ReportCanvas) {
         7.5f, color = ReportCanvas.MUTED,
     )
     y += 22f
+    r.days.firstOrNull { it.inProgress }?.let { d ->
+        c.text(m, y - 8f, "${dayLabel(d.key)}: shift still running, not counted in the ratings yet.", 7.5f, color = ReportCanvas.ORANGE)
+        y += 8f
+    }
 
     // ---- generic table
     data class Col(val title: String, val x: Float, val w: Float, val right: Boolean = false)
@@ -344,7 +350,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
         table(cols, r.days.map { d ->
             listOf(
                 dayLabel(d.key) to ReportCanvas.INK,
-                (shiftText(d.stats) ?: "—") to ReportCanvas.MUTED,
+                (if (d.inProgress) "running" else shiftText(d.stats) ?: "—") to ReportCanvas.MUTED,
                 formatHm(d.workMin) to ReportCanvas.INK,
                 (d.stats?.items?.takeIf { it > 0 }?.toString() ?: "—") to ReportCanvas.INK,
                 pctText(d.pct) to ratingInk(d.pct),
