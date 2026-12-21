@@ -288,7 +288,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
     }
     c.text(
         m, y + 2f,
-        "Norm: ${r.norm.items} items in ${formatHm(r.norm.netMin)} working time (${formatOne(r.norm.perHour)}/h). " +
+        "Norm: ${formatOne(r.norm.perHour)} items per working hour (${formatOne(r.norm.shiftItems)} in ${formatHm(r.norm.netMin)}). " +
             "\"Excl. PR waits\" takes the logged waiting time out of the working time.",
         7.5f, color = ReportCanvas.MUTED,
     )

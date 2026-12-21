@@ -135,12 +135,31 @@ private fun shareQr(ctx: Context, text: String, matrix: BitMatrix) {
     }
 }
 
+private enum class QrMode(val label: String) { LOCATION("Location"), TEXT("Text / link") }
+
+/** Text that the SEALZONE button puts in the QR code. */
+const val SEALZONE = "SEALZONE"
+
 @Composable
-internal fun QrScreen(logoSpace: Float, lastLocation: String?, onBack: () -> Unit) {
+internal fun QrScreen(logoSpace: Float, recentLocations: List<String>, onBack: () -> Unit) {
     val context = LocalContext.current
-    var text by rememberSaveable { mutableStateOf(APP_DOWNLOAD_URL) }
+    var mode by rememberSaveable { mutableStateOf(QrMode.LOCATION) }
+    var location by rememberSaveable { mutableStateOf("") }   // stored as text so it survives rotation
+    var text by rememberSaveable { mutableStateOf("") }
     var fullScreen by remember { mutableStateOf(false) }
-    val matrix = remember(text) { qrMatrix(text.trim()) }
+    val parts = parseLocation(location)
+
+    val content = when (mode) {
+        QrMode.LOCATION -> location.takeIf { isValidLocation(it) } ?: ""
+        QrMode.TEXT -> text.trim()
+    }
+    val matrix = remember(content) { qrMatrix(content) }
+
+    fun showText(t: String) {
+        mode = QrMode.TEXT
+        text = t
+        fullScreen = true
+    }
 
     Column(
         Modifier
@@ -152,67 +171,113 @@ internal fun QrScreen(logoSpace: Float, lastLocation: String?, onBack: () -> Uni
         ScreenHeader("QR code", onBack)
         Spacer(Modifier.height(8.dp))
 
+        // ---- quick codes: one tap -> full screen, ready to scan
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.take(MAX_QR_CHARS) },
-                    label = { Text("Text or link") },
-                    minLines = 2,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Text("Quick codes", fontWeight = FontWeight.Bold)
+                Text("Tap to show it full screen, ready to scan", style = MaterialTheme.typography.bodySmall, color = Muted)
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IndustrialButton(
-                        onClick = { text = APP_DOWNLOAD_URL },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        base = EtosBlue,
-                        contentColor = Color.White,
-                        rivets = false,
-                        depth = 4.dp,
-                    ) { IndustrialLabel("App link", fontSize = 13.sp) }
-                    if (lastLocation != null) {
-                        IndustrialButton(
-                            onClick = { text = lastLocation },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            base = Steel,
-                            contentColor = Ink,
-                            rivets = false,
-                            depth = 4.dp,
-                        ) { IndustrialLabel(lastLocation, fontSize = 13.sp, shadowColor = Color.White) }
+                IndustrialButton(
+                    onClick = { showText(SEALZONE) },
+                    modifier = Modifier.fillMaxWidth().height(72.dp),
+                    base = Gunmetal,
+                    contentColor = HazardYellow,
+                    hazard = true,
+                    depth = 6.dp,
+                ) { IndustrialLabel("Sealzone", fontSize = 26.sp) }
+                Spacer(Modifier.height(8.dp))
+                IndustrialButton(
+                    onClick = { showText(APP_DOWNLOAD_URL) },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    base = EtosBlue,
+                    contentColor = Color.White,
+                    rivets = false,
+                    depth = 4.dp,
+                ) { IndustrialLabel("App download link", fontSize = 14.sp) }
+                if (recentLocations.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Recent locations", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Spacer(Modifier.height(4.dp))
+                    recentLocations.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { loc ->
+                                IndustrialButton(
+                                    onClick = {
+                                        mode = QrMode.LOCATION
+                                        location = loc
+                                        fullScreen = true
+                                    },
+                                    modifier = Modifier.weight(1f).height(46.dp),
+                                    base = Steel,
+                                    contentColor = Ink,
+                                    rivets = false,
+                                    depth = 4.dp,
+                                ) { IndustrialLabel(loc, fontSize = 12.sp, shadowColor = Color.White) }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        Spacer(Modifier.height(6.dp))
                     }
-                    IndustrialButton(
-                        onClick = { text = "" },
-                        modifier = Modifier.weight(0.8f).height(48.dp),
-                        rivets = false,
-                        depth = 4.dp,
-                    ) { IndustrialLabel("Clear", fontSize = 13.sp) }
                 }
-                Text(
-                    "\"App link\" lets colleagues scan and install Empty Log.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
         }
         Spacer(Modifier.height(8.dp))
 
+        // ---- build your own: location or free text
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QrMode.values().forEach { m ->
+                val selected = m == mode
+                IndustrialButton(
+                    onClick = { mode = m },
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    base = if (selected) EtosBlue else Steel,
+                    contentColor = if (selected) Color.White else Ink,
+                    rivets = false,
+                    depth = if (selected) 2.dp else 4.dp,
+                ) { IndustrialLabel(m.label, fontSize = 14.sp, shadowColor = if (selected) Color.Black else Color.White) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        PanelCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                when (mode) {
+                    QrMode.LOCATION -> LocationInput(parts = parts, autoFocus = false, onChange = { location = it.asString() })
+                    QrMode.TEXT -> {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it.take(MAX_QR_CHARS) },
+                            label = { Text("Text or link") },
+                            minLines = 2,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        IndustrialButton(
+                            onClick = { text = "" },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            rivets = false,
+                            depth = 4.dp,
+                        ) { IndustrialLabel("Clear", fontSize = 14.sp) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // ---- the code
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 when {
-                    text.isBlank() -> Text("Type something above to make a QR code.", color = Muted)
+                    content.isEmpty() && mode == QrMode.LOCATION ->
+                        Text("Enter aisle, position and slot (+ number) to make a location code.", color = Muted, textAlign = TextAlign.Center)
+                    content.isEmpty() -> Text("Type something above to make a QR code.", color = Muted)
                     matrix == null -> Text("Too long for a QR code.", color = StopRed)
                     else -> {
-                        QrImage(matrix, Modifier.fillMaxWidth().clickable { fullScreen = true })
+                        Text(content, fontWeight = FontWeight.Bold, fontSize = if (content.length <= 16) 26.sp else 14.sp,
+                            textAlign = TextAlign.Center, maxLines = 3)
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            text.trim(),
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 3,
-                        )
+                        QrImage(matrix, Modifier.fillMaxWidth().clickable { fullScreen = true })
+                        Spacer(Modifier.height(6.dp))
                         Text(SIGNATURE, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Muted)
                         Spacer(Modifier.height(12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,7 +286,7 @@ internal fun QrScreen(logoSpace: Float, lastLocation: String?, onBack: () -> Uni
                                 modifier = Modifier.weight(1f).height(54.dp),
                             ) { IndustrialLabel("Full screen", fontSize = 14.sp) }
                             IndustrialButton(
-                                onClick = { shareQr(context, text.trim(), matrix) },
+                                onClick = { shareQr(context, content, matrix) },
                                 modifier = Modifier.weight(1f).height(54.dp),
                                 base = EtosBlue,
                                 contentColor = Color.White,
@@ -245,9 +310,17 @@ internal fun QrScreen(logoSpace: Float, lastLocation: String?, onBack: () -> Uni
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
+                Text(
+                    content,
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (content.length <= 16) 40.sp else 16.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                )
+                Spacer(Modifier.height(12.dp))
                 QrImage(matrix, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
-                Text(text.trim(), textAlign = TextAlign.Center, color = Color.Black, maxLines = 3)
                 Text(SIGNATURE, fontWeight = FontWeight.Bold, color = Color.Gray, fontSize = 13.sp)
                 Text("Tap to close", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp))
             }

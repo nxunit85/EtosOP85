@@ -27,6 +27,9 @@ class QrTest {
     fun appLinkScans() = assertEquals(APP_DOWNLOAD_URL, roundTrip(APP_DOWNLOAD_URL))
 
     @Test
+    fun sealzoneScans() = assertEquals("SEALZONE", roundTrip(SEALZONE))
+
+    @Test
     fun locationScans() = assertEquals("5-547-P4", roundTrip("5-547-P4"))
 
     @Test

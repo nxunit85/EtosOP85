@@ -105,7 +105,7 @@ class ScreensTest {
     @Test
     fun qr() {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3900))
-        frame { ls -> QrScreen(ls, "5-547-P4", {}) }
+        frame { ls -> QrScreen(ls, listOf("5-547-P4", "7-334-PB", "5-226-P", "12-118-PD"), {}) }
     }
 
     @Test

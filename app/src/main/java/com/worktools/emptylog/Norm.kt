@@ -5,11 +5,12 @@ import java.util.Locale
 
 /**
  * The 100% norm: [items] picked in a shift of [shiftMin] minutes that includes [breakMin] minutes of breaks.
- * Default for a case picker: 1400 items in 8:30 with 1:00 breaks = 7:30 working time ≈ 186.7 items/hour.
+ * Case picker: 175 items per working hour; 8:30 shift with 1:00 breaks = 7:30 working time (1312.5 items).
  */
-data class Norm(val items: Int = 1400, val shiftMin: Int = 510, val breakMin: Int = 60) {
+data class Norm(val perHour: Double = 175.0, val shiftMin: Int = 510, val breakMin: Int = 60) {
     val netMin: Int get() = shiftMin - breakMin
-    val perHour: Double get() = if (netMin > 0) items * 60.0 / netMin else 0.0
+    /** Items for 100% over a full standard shift (175/h × 7:30 = 1312.5). */
+    val shiftItems: Double get() = perHour * netMin / 60.0
 }
 
 /**
@@ -116,10 +117,11 @@ fun formatHm(min: Int): String = String.format(Locale.US, "%d:%02d", min / 60, m
 class NormSettings(context: Context) {
     private val prefs = context.getSharedPreferences("norm", Context.MODE_PRIVATE)
 
+    // The norm is a rate (items per working hour). The old "items per shift" setting is ignored.
     fun load(): Norm {
         val d = Norm()
         return Norm(
-            items = prefs.getInt("items", d.items),
+            perHour = prefs.getFloat("per_hour", d.perHour.toFloat()).toDouble(),
             shiftMin = prefs.getInt("shift_min", d.shiftMin),
             breakMin = prefs.getInt("break_min", d.breakMin),
         )
@@ -127,7 +129,7 @@ class NormSettings(context: Context) {
 
     fun save(n: Norm) {
         prefs.edit()
-            .putInt("items", n.items)
+            .putFloat("per_hour", n.perHour.toFloat())
             .putInt("shift_min", n.shiftMin)
             .putInt("break_min", n.breakMin)
             .apply()
@@ -164,7 +166,7 @@ fun livePace(norm: Norm, items: Int, itemsAt: Long?, shiftStart: Long, now: Long
     val targetThen = norm.perHour * workedThen / 60.0
     val plannedEnd = shiftStart + norm.shiftMin * 60_000L
     val remaining = ((plannedEnd - now) / 60000.0).coerceAtLeast(0.0) * ratio
-    val left = (norm.items - items).coerceAtLeast(0)
+    val left = kotlin.math.ceil(norm.shiftItems - items).toInt().coerceAtLeast(0)
     val pacePerMin = items / workedThen
     val projected = items + pacePerMin * remaining
     return LivePace(
@@ -175,7 +177,7 @@ fun livePace(norm: Norm, items: Int, itemsAt: Long?, shiftStart: Long, now: Long
         remainingWorkMin = remaining,
         neededPerHour = if (remaining >= 1.0) left / (remaining / 60.0) else null,
         projectedItems = projected,
-        projectedPct = projected / norm.items * 100.0,
+        projectedPct = projected / norm.shiftItems * 100.0,
         plannedEnd = plannedEnd,
     )
 }

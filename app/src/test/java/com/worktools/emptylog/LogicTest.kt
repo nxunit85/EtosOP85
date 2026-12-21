@@ -29,7 +29,7 @@ class LogicTest {
 
     @Test
     fun workingTimeFromShift() {
-        val norm = Norm() // 1400 items, 8:30 shift, 1:00 breaks
+        val norm = Norm() // 175/h, 8:30 shift, 1:00 breaks
         val key = "2026-12-16"
         val start = timeOnDay(key, 6, 0)
         val end = timeOnDay(key, 14, 30)
@@ -52,8 +52,11 @@ class LogicTest {
         assertEquals(450, workMinutes(norm, DayStats(key, 0, 0, start, null)))
         // old overtime button value still counts on days without shift times
         assertEquals(510, workMinutes(norm, DayStats(key, 0, 60)))
-        // norm: 1400 items in 7:30 = 100%
-        assertEquals(100.0, computeNorm(norm, 1400, 450, 0)!!.pct, 0.001)
+        // norm: 175/h for 7:30 = 1312.5 items = 100%
+        assertEquals(175.0, norm.perHour, 0.0)
+        assertEquals(1312.5, norm.shiftItems, 0.001)
+        assertEquals(100.0, computeNorm(norm, 1312, 450, 0)!!.pct, 0.05)
+        assertEquals(100.0, computeNorm(norm, 175, 60, 0)!!.pct, 0.001)   // one hour, 175 items
     }
 
     @Test
@@ -67,18 +70,16 @@ class LogicTest {
 
     @Test
     fun livePaceMath() {
-        val norm = Norm() // 1400 in 7:30, 8:30 shift
+        val norm = Norm() // 175/h, 8:30 shift, 1:00 breaks
         val key = "2026-12-16"
         val start = timeOnDay(key, 6, 0)
         val at = timeOnDay(key, 10, 15) // 4:15 on the clock = 3:45 working (breaks spread evenly)
         val p = livePace(norm, 700, at, start, at)!!
         assertEquals(225.0, p.workedMin, 0.01)
-        assertEquals(700.0, p.targetThen, 0.5)
-        assertEquals(100.0, p.pctSoFar, 0.1)
-        assertEquals(700, p.itemsLeft)
-        // 4:15 left on the clock = 3:45 working; 700 items in 3:45 = 186.7/h, the norm pace
-        assertEquals(norm.perHour, p.neededPerHour!!, 0.1)
-        assertEquals(100.0, p.projectedPct, 0.1)
+        assertEquals(656.25, p.targetThen, 0.01)          // 175 × 3.75
+        assertEquals(700 / 656.25 * 100, p.pctSoFar, 0.01)
+        assertEquals(613, p.itemsLeft)                     // 1312.5 - 700, rounded up
+        assertEquals(612.5 / 3.75, p.neededPerHour!!, 0.01) // 3:45 working left
         assertEquals(timeOnDay(key, 14, 30), p.plannedEnd)
     }
 
@@ -103,7 +104,7 @@ class LogicTest {
         val y = "2026-12-17"
         val t = "2026-12-18"
         val stats = mapOf(
-            // yesterday: finished shift, exactly 100%
+            // yesterday: finished shift, 1400 items in 7:30 at 175/h
             y to DayStats(y, 1400, 0, timeOnDay(y, 6, 0), timeOnDay(y, 14, 30)),
             // today: shift running since 06:00, only 300 items so far
             t to DayStats(t, 300, 0, timeOnDay(t, 6, 0), null, itemsAt = now),
@@ -111,14 +112,14 @@ class LogicTest {
         val s = computeStats(norm, emptyList(), stats, now)
         val all = s.periods.first { it.label == "All time" }
         assertEquals(1, all.days)
-        assertEquals(100.0, all.rawPct!!, 0.01)
+        assertEquals(1400 / 1312.5 * 100, all.rawPct!!, 0.01)
         assertEquals(1400, s.totalItems)
         assertEquals(t, s.running!!.day)
         assertEquals(null, s.periods.first { it.label == "Today" }.rawPct)
 
         // the report lists today but doesn't count it
         val r = buildReport(reportRange(ReportPeriod.ALL, now), norm, emptyList(), stats, now)
-        assertEquals(100.0, r.pct!!, 0.01)
+        assertEquals(1400 / 1312.5 * 100, r.pct!!, 0.01)
         assertTrue(r.days.first { it.key == t }.inProgress)
 
         // once the shift has ended, today counts

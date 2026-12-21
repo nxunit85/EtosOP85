@@ -320,7 +320,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                 )
                 Screen.Qr -> QrScreen(
                     logoSpace = logoSpace.value,
-                    lastLocation = logs.firstOrNull { isValidLocation(it.location) }?.location,
+                    recentLocations = logs.map { it.location }.filter { isValidLocation(it) }.distinct().take(6),
                     onBack = { screen = Screen.Main },
                 )
             }
@@ -572,7 +572,7 @@ private fun RunningPanel(
 }
 
 @Composable
-private fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (LocationParts) -> Unit) {
+internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (LocationParts) -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (autoFocus) {
@@ -1306,7 +1306,7 @@ internal fun NormScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Norm settings", fontWeight = FontWeight.Bold)
                         Text(
-                            "100% = ${norm.items} items in ${formatHm(norm.shiftMin)} with ${formatHm(norm.breakMin)} breaks",
+                            "100% = ${formatOne(norm.perHour)} items/hour · ${formatHm(norm.shiftMin)} shift with ${formatHm(norm.breakMin)} breaks",
                             style = MaterialTheme.typography.bodySmall,
                             color = Muted,
                         )
@@ -1314,16 +1314,16 @@ internal fun NormScreen(
                     Text(if (showSettings) "▲" else "▼", color = EtosBlue)
                 }
                 if (showSettings) {
-                    var nItems by remember { mutableStateOf(norm.items.toString()) }
+                    var nItems by remember { mutableStateOf(norm.perHour.roundToInt().toString()) }
                     var nShift by remember { mutableIntStateOf(norm.shiftMin) }
                     var nBreak by remember { mutableIntStateOf(norm.breakMin) }
                     val draftItems = nItems.toIntOrNull() ?: 0
-                    val draft = Norm(draftItems, nShift, nBreak)
+                    val draft = Norm(draftItems.toDouble(), nShift, nBreak)
                     val valid = draftItems > 0 && nShift > nBreak
                     val normDirty = draft != norm
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Items for 100%", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Text("Items per hour (100%)", Modifier.weight(1f), fontWeight = FontWeight.Medium)
                         NumField(nItems, { nItems = it.take(6) }, Modifier.width(120.dp))
                     }
                     Spacer(Modifier.height(6.dp))
@@ -1331,7 +1331,7 @@ internal fun NormScreen(
                     Spacer(Modifier.height(6.dp))
                     HmField("Norm breaks", norm.breakMin, "normBreak") { nBreak = it }
                     Text(
-                        if (valid) "= ${formatOne(draft.perHour)} items per working hour"
+                        if (valid) "= ${formatOne(draft.shiftItems)} items for 100% in ${formatHm(draft.netMin)} working time"
                         else "Items must be above 0 and the shift longer than the breaks",
                         color = if (valid) EtosBlue else StopRed,
                         fontWeight = FontWeight.Bold,
