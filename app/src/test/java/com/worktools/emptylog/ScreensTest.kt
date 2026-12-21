@@ -85,7 +85,7 @@ class ScreensTest {
     fun main_idle() = frame { ls ->
         MainScreen(
             logoSpace = ls, open = null, logs = logs,
-            todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
+            todayNorm = normLine(norm, stats[dayKey(now)], swapsByDay[dayKey(now)].orEmpty(), logs.filter { dayKey(it.startedAt) == dayKey(now) }),
             shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
             shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
@@ -97,7 +97,7 @@ class ScreensTest {
     fun main_running() = frame { ls ->
         MainScreen(
             logoSpace = ls, open = LogEntry(99, now - 754_000L, null, "5-547-P4", ""), logs = logs,
-            todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
+            todayNorm = normLine(norm, stats[dayKey(now)], swapsByDay[dayKey(now)].orEmpty(), logs.filter { dayKey(it.startedAt) == dayKey(now) }),
             shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
             shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
@@ -135,7 +135,7 @@ class ScreensTest {
         frame { ls ->
             MainScreen(
                 logoSpace = ls, open = null, logs = logs,
-                todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
+                todayNorm = normLine(norm, stats[dayKey(now)], swapsByDay[dayKey(now)].orEmpty(), logs.filter { dayKey(it.startedAt) == dayKey(now) }),
                 shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
             shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
                 onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
@@ -146,13 +146,13 @@ class ScreensTest {
 
     @Test
     fun days() = frame { ls ->
-        DaysScreen(ls, logs, { k -> normLine(norm, stats[k], logs.filter { dayKey(it.startedAt) == k }.sumOf { it.durationMs }) }, {}, {})
+        DaysScreen(ls, logs, { k -> normLine(norm, stats[k], swapsByDay[k].orEmpty(), logs.filter { dayKey(it.startedAt) == k }) }, {}, {})
     }
 
     @Test
     fun stats() {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 4400))
-        frame { ls -> StatsScreen(ls, computeStats(norm, logs, stats, now), {}) }
+        frame { ls -> StatsScreen(ls, computeStats(norm, logs, stats, now, swapsByDay), {}) }
     }
 
     @Test
