@@ -13,6 +13,7 @@ enum class ReportPeriod(val label: String) { DAY("Today"), WEEK("This week"), MO
 data class ReportRange(val fromKey: String?, val toKey: String?, val title: String, val subtitle: String, val fileTag: String)
 
 private fun keyOf(c: Calendar) = dayKey(c.timeInMillis)
+private fun Double.roundToIntSafe(): Int = Math.round(this).toInt()
 private fun fmt(pattern: String, ms: Long) = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 
 fun reportRange(period: ReportPeriod, now: Long, day: String? = null): ReportRange {
@@ -63,6 +64,7 @@ data class ReportDay(
     val adjustedPct: Double?,
     val lostMs: Long,
     val inProgress: Boolean = false,   // shift still running: listed, but not counted in the ratings yet
+    val eval: DayEval? = null,         // per-position times, items and ratings
 )
 
 data class Report(
@@ -72,8 +74,14 @@ data class Report(
     val days: List<ReportDay>,          // oldest first
     val logs: List<LogEntry>,           // finished waits, oldest first
     val daysWithItems: Int,
-    val items: Int,
+    val items: Int,                     // case items
+    val unitItems: Int = 0,
     val workMin: Int,
+    val caseMin: Int = 0,
+    val unitMin: Int = 0,
+    val oddMin: Int = 0,
+    val casePct: Double? = null,
+    val unitPct: Double? = null,
     val pct: Double?,
     val adjustedPct: Double?,
     val lostMs: Long,
@@ -84,31 +92,58 @@ data class Report(
     val topAisles: List<LocationStat>,
 )
 
-fun buildReport(range: ReportRange, norm: Norm, allLogs: List<LogEntry>, allStats: Map<String, DayStats>, now: Long): Report {
+fun buildReport(
+    range: ReportRange,
+    norm: Norm,
+    allLogs: List<LogEntry>,
+    allStats: Map<String, DayStats>,
+    now: Long,
+    swaps: Map<String, List<Swap>> = emptyMap(),
+): Report {
     val logs = allLogs.filter { it.stoppedAt != null && range.contains(dayKey(it.startedAt)) }.sortedBy { it.startedAt }
     val logsByDay = logs.groupBy { dayKey(it.startedAt) }
     val keys = (logsByDay.keys + allStats.values
-        .filter { range.contains(it.day) && (it.items > 0 || it.shiftStart != null) }
+        .filter { range.contains(it.day) && (it.items + it.unitItems > 0 || it.shiftStart != null) }
         .map { it.day }).toSortedSet()
 
-    var items = 0
-    var target = 0.0
-    var adjustedTarget = 0.0
-    var work = 0
+    var caseItems = 0
+    var unitItems = 0
+    var earned = 0.0
+    var normWork = 0.0
+    var lostNorm = 0.0
+    var work = 0.0
+    var caseW = 0.0
+    var unitW = 0.0
+    var oddW = 0.0
     val days = keys.map { k ->
         val st = allStats[k]
         val dayLogs = logsByDay[k].orEmpty()
         val lost = dayLogs.sumOf { it.durationMs }
-        val wm = workMinutes(norm, st)
         val running = st?.inProgress(now) == true
-        val r = if (st != null && st.items > 0 && !running) computeNorm(norm, st.items, wm, lost) else null
-        if (r != null) {
-            items += st!!.items
-            work += wm
-            target += r.target
-            adjustedTarget += norm.perHour * (r.netMin - r.lostMin).coerceAtLeast(0.0) / 60.0
+        val e = evalDay(norm, st, swaps[k].orEmpty(), dayLogs, now)
+        val counted = st != null && !running && e.pct != null
+        if (counted) {
+            caseItems += st!!.items
+            unitItems += st.unitItems
+            earned += e.earnedMin
+            normWork += e.normWorkMin
+            lostNorm += e.lostMin
+            work += e.totalWorkMin
+            caseW += e.caseWorkMin
+            unitW += e.unitWorkMin
+            oddW += e.oddWorkMin
         }
-        ReportDay(k, st, dayLogs, wm, r?.pct, if (r != null && lost > 0) r.adjustedPct else r?.pct, lost, running)
+        ReportDay(
+            key = k,
+            stats = st,
+            logs = dayLogs,
+            workMin = e.totalWorkMin.roundToIntSafe(),
+            pct = if (counted) e.pct else null,
+            adjustedPct = if (counted) (if (e.lostMin > 0) e.adjustedPct else e.pct) else null,
+            lostMs = lost,
+            inProgress = running,
+            eval = e,
+        )
     }
 
     val lost = logs.sumOf { it.durationMs }
@@ -125,10 +160,16 @@ fun buildReport(range: ReportRange, norm: Norm, allLogs: List<LogEntry>, allStat
         days = days,
         logs = logs,
         daysWithItems = days.count { it.pct != null },
-        items = items,
-        workMin = work,
-        pct = if (target > 0) items / target * 100.0 else null,
-        adjustedPct = if (adjustedTarget > 0) items / adjustedTarget * 100.0 else null,
+        items = caseItems,
+        unitItems = unitItems,
+        workMin = work.roundToIntSafe(),
+        caseMin = caseW.roundToIntSafe(),
+        unitMin = unitW.roundToIntSafe(),
+        oddMin = oddW.roundToIntSafe(),
+        casePct = if (caseW >= 1.0 && caseItems > 0) caseItems * 60.0 / norm.perHour / caseW * 100.0 else null,
+        unitPct = if (unitW >= 1.0 && unitItems > 0) unitItems * 60.0 / norm.unitPerHour / unitW * 100.0 else null,
+        pct = if (normWork >= 1.0) earned / normWork * 100.0 else null,
+        adjustedPct = if (normWork - lostNorm >= 1.0) earned / (normWork - lostNorm) * 100.0 else null,
         lostMs = lost,
         avgWaitMs = if (logs.isNotEmpty()) lost / logs.size else null,
         longest = logs.maxByOrNull { it.durationMs },
@@ -166,7 +207,8 @@ fun waitsCsv(report: Report): String = csv(
 fun daysCsv(report: Report): String = csv(
     listOf(
         listOf(
-            "Date", "Shift start", "Shift end", "Working time", "Items",
+            "Date", "Shift start", "Shift end", "Working time",
+            "Case time", "Case items", "Case %", "Unit time", "Unit items", "Unit %", "Odd job time",
             "Norm %", "Norm excl. PR waits %", "Empty locations", "Time lost (min)",
         ),
     ) + report.days.map { d ->
@@ -175,7 +217,13 @@ fun daysCsv(report: Report): String = csv(
             d.stats?.shiftStart?.let { formatClock(it) } ?: "",
             if (d.inProgress) "running" else d.stats?.shiftEnd?.let { formatClock(it) } ?: "",
             formatHm(d.workMin),
+            d.eval?.let { formatHm(Math.round(it.caseWorkMin).toInt()) } ?: "",
             (d.stats?.items ?: 0).toString(),
+            d.eval?.casePct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
+            d.eval?.let { formatHm(Math.round(it.unitWorkMin).toInt()) } ?: "",
+            (d.stats?.unitItems ?: 0).toString(),
+            d.eval?.unitPct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
+            d.eval?.let { formatHm(Math.round(it.oddWorkMin).toInt()) } ?: "",
             d.pct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
             d.adjustedPct?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "",
             d.logs.size.toString(),
@@ -266,7 +314,8 @@ fun drawReport(r: Report, c: ReportCanvas) {
         "Norm rating" to pctText(r.pct),
         "Rating excl. PR waits" to pctText(r.adjustedPct),
         "Days with items" to r.daysWithItems.toString(),
-        "Items picked" to r.items.toString(),
+        "Case items · rating" to (r.items.toString() + (r.casePct?.let { " · " + formatPct(it) } ?: "")),
+        "Unit items · rating" to (r.unitItems.toString() + (r.unitPct?.let { " · " + formatPct(it) } ?: "")),
         "Working time" to formatHm(r.workMin),
     )
     val summaryRight = listOf(
@@ -275,6 +324,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
         "≈ items lost at norm pace" to Math.round(r.lostItems).toString(),
         "Average wait" to (r.avgWaitMs?.let { formatDuration(it) } ?: "—"),
         "Longest wait" to (r.longest?.let { formatDuration(it.durationMs) + " · " + it.location.ifBlank { "?" } } ?: "—"),
+        "Case / unit / odd job" to "${formatHm(r.caseMin)} / ${formatHm(r.unitMin)} / ${formatHm(r.oddMin)}",
     )
     for (i in summaryLeft.indices) {
         val (l1, v1) = summaryLeft[i]
@@ -288,7 +338,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
     }
     c.text(
         m, y + 2f,
-        "Norm: ${formatOne(r.norm.perHour)} items per working hour (${formatOne(r.norm.shiftItems)} in ${formatHm(r.norm.netMin)}). " +
+        "Norm: case ${formatOne(r.norm.perHour)}/h, unit ${formatOne(r.norm.unitPerHour)}/h, odd job no norm (not in the rating). " +
             "\"Excl. PR waits\" takes the logged waiting time out of the working time.",
         7.5f, color = ReportCanvas.MUTED,
     )
@@ -338,21 +388,25 @@ fun drawReport(r: Report, c: ReportCanvas) {
         section("Per day")
         val w = c.width - 2 * m
         val cols = listOf(
-            Col("Date", m + 4f, 0.2f * w),
-            Col("Shift", m + 0.2f * w, 0.16f * w),
-            Col("Work", m + 0.36f * w, 0.08f * w, true),
-            Col("Items", m + 0.44f * w, 0.09f * w, true),
-            Col("Norm", m + 0.53f * w, 0.11f * w, true),
-            Col("Excl. waits", m + 0.64f * w, 0.13f * w, true),
-            Col("Empty", m + 0.77f * w, 0.08f * w, true),
-            Col("Lost", m + 0.85f * w, 0.14f * w, true),
+            Col("Date", m + 4f, 0.15f * w),
+            Col("Shift", m + 0.15f * w, 0.14f * w),
+            Col("Case", m + 0.29f * w, 0.12f * w, true),
+            Col("Unit", m + 0.41f * w, 0.11f * w, true),
+            Col("Odd", m + 0.52f * w, 0.07f * w, true),
+            Col("Norm", m + 0.59f * w, 0.09f * w, true),
+            Col("Excl. waits", m + 0.68f * w, 0.11f * w, true),
+            Col("Empty", m + 0.79f * w, 0.07f * w, true),
+            Col("Lost", m + 0.86f * w, 0.13f * w, true),
         )
+        fun posCell(items: Int, min: Double?): String =
+            if (min == null || (items == 0 && min < 0.5)) "—" else "$items · ${formatHm(Math.round(min).toInt())}"
         table(cols, r.days.map { d ->
             listOf(
-                dayLabel(d.key) to ReportCanvas.INK,
+                dayLabel(d.key).substringAfter(" ").let { if (it.length > 5) it.substring(0, 5) else it }.let { "${dayLabel(d.key).take(3)} $it" } to ReportCanvas.INK,
                 (if (d.inProgress) "running" else shiftText(d.stats) ?: "—") to ReportCanvas.MUTED,
-                formatHm(d.workMin) to ReportCanvas.INK,
-                (d.stats?.items?.takeIf { it > 0 }?.toString() ?: "—") to ReportCanvas.INK,
+                posCell(d.stats?.items ?: 0, d.eval?.caseWorkMin) to ReportCanvas.INK,
+                posCell(d.stats?.unitItems ?: 0, d.eval?.unitWorkMin) to ReportCanvas.INK,
+                (d.eval?.oddWorkMin?.takeIf { it >= 0.5 }?.let { formatHm(Math.round(it).toInt()) } ?: "—") to ReportCanvas.MUTED,
                 pctText(d.pct) to ratingInk(d.pct),
                 pctText(d.adjustedPct) to ratingInk(d.adjustedPct),
                 d.logs.size.toString() to ReportCanvas.INK,

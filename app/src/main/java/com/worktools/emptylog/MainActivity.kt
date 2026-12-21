@@ -7,6 +7,10 @@ import android.media.MediaPlayer
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.ui.platform.LocalInspectionMode
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -179,10 +183,9 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
     var logs by remember { mutableStateOf(db.finished()) }
     var norm by remember { mutableStateOf(normSettings.load()) }
     var stats by remember { mutableStateOf(db.allDayStats()) }
-    val lostByDay = remember(logs) {
-        logs.groupBy { dayKey(it.startedAt) }.mapValues { e -> e.value.sumOf { it.durationMs } }
-    }
-    fun lineFor(key: String) = normLine(norm, stats[key], lostByDay[key] ?: 0L)
+    var swaps by remember { mutableStateOf(db.allSwaps()) }
+    val logsByDay = remember(logs) { logs.groupBy { dayKey(it.startedAt) } }
+    fun lineFor(key: String) = normLine(norm, stats[key], swaps[key].orEmpty(), logsByDay[key].orEmpty())
 
     /** Today's key, or the day of a shift that is still running (e.g. a night shift past midnight). */
     fun shiftDayKey(): String {
@@ -228,12 +231,21 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     logs = logs,
                     todayNorm = lineFor(dayKey(System.currentTimeMillis())),
                     shift = stats[shiftDayKey()],
+                    shiftSwaps = swaps[shiftDayKey()].orEmpty(),
+                    onSwap = { p ->
+                        val key = shiftDayKey()
+                        db.addSwap(key, p, System.currentTimeMillis())
+                        swaps = db.allSwaps()
+                    },
                     onShiftStart = {
                         val now = System.currentTimeMillis()
                         val key = dayKey(now)
                         val cur = stats[key] ?: DayStats(key, 0)
                         db.saveDayStats(cur.copy(shiftStart = now, shiftEnd = null))
+                        db.deleteSwaps(key)
+                        db.addSwap(key, Position.CASE, now)
                         stats = db.allDayStats()
+                        swaps = db.allSwaps()
                         Reminders.scheduleShiftEnd(context, now, norm)
                     },
                     onShiftEnd = {
@@ -286,7 +298,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     onOpenNorm = { screen = Screen.NormCalc(s.key, s) },
                     onExport = {
                         val now = System.currentTimeMillis()
-                        exportReport(context, buildReport(reportRange(ReportPeriod.DAY, now, s.key), norm, logs, stats, now))
+                        exportReport(context, buildReport(reportRange(ReportPeriod.DAY, now, s.key), norm, logs, stats, now, swaps))
                     },
                     onEdit = { editing = it },
                 )
@@ -295,18 +307,26 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
                     key = s.key,
                     norm = norm,
                     stats = stats[s.key],
-                    lostMs = logs.filter { dayKey(it.startedAt) == s.key }.sumOf { it.durationMs },
+                    swaps = swaps[s.key].orEmpty(),
+                    waits = logsByDay[s.key].orEmpty(),
                     onSave = { st ->
                         db.saveDayStats(st)
+                        // a day that gets a shift start but has no positions yet starts as case picking
+                        if (st.shiftStart != null && swaps[s.key].isNullOrEmpty()) db.addSwap(s.key, Position.CASE, st.shiftStart)
                         stats = db.allDayStats()
+                        swaps = db.allSwaps()
                         Reminders.restore(context)
                     },
                     onSaveNorm = { n -> normSettings.save(n); norm = n },
+                    onAddSwap = { p, at -> db.addSwap(s.key, p, at); swaps = db.allSwaps() },
+                    onUpdateSwap = { sw -> db.updateSwap(sw.id, sw.position, sw.at); swaps = db.allSwaps() },
+                    onDeleteSwap = { sw -> db.deleteSwap(sw.id); swaps = db.allSwaps() },
+                    onClearSwaps = { db.deleteSwaps(s.key); swaps = db.allSwaps() },
                     onBack = { screen = s.back },
                 )
                 Screen.Stats -> StatsScreen(
                     logoSpace = logoSpace.value,
-                    data = computeStats(norm, logs, stats, System.currentTimeMillis()),
+                    data = computeStats(norm, logs, stats, System.currentTimeMillis(), swaps),
                     onBack = { screen = Screen.Main },
                 )
                 Screen.Contacts -> ContactsScreen(
@@ -332,7 +352,7 @@ fun EmptyLogApp(db: LogDb, normSettings: NormSettings) {
             onPick = { period ->
                 exporting = false
                 val now = System.currentTimeMillis()
-                exportReport(context, buildReport(reportRange(period, now), norm, logs, stats, now))
+                exportReport(context, buildReport(reportRange(period, now), norm, logs, stats, now, swaps))
             },
             onDismiss = { exporting = false },
         )
@@ -383,6 +403,8 @@ internal fun MainScreen(
     shift: DayStats?,
     onShiftStart: () -> Unit,
     onShiftEnd: () -> Unit,
+    shiftSwaps: List<Swap> = emptyList(),
+    onSwap: (Position) -> Unit = {},
     onStart: () -> Unit,
     onLocationChange: (String) -> Unit,
     onStop: () -> Unit,
@@ -425,7 +447,7 @@ internal fun MainScreen(
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ShiftBar(shift, norm, onShiftStart, onShiftEnd, onOpenNorm)
+        ShiftBar(shift, shiftSwaps, norm, onShiftStart, onShiftEnd, onSwap, onOpenNorm)
         Spacer(Modifier.height(10.dp))
         IndustrialButton(
             onClick = onStart,
@@ -573,6 +595,17 @@ private fun RunningPanel(
 
 @Composable
 internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (LocationParts) -> Unit) {
+    // Camera scanner (QR code or barcode on the location label). Not available in previews.
+    val scanContext = LocalContext.current
+    val scanner = if (LocalInspectionMode.current) null else rememberLauncherForActivityResult(ScanContract()) { r ->
+        val raw = r.contents ?: return@rememberLauncherForActivityResult
+        val found = LOCATION_IN_TEXT.find(raw.uppercase().replace(" ", ""))?.value
+        if (found != null && isValidLocation(found)) {
+            onChange(parseLocation(found))
+        } else {
+            Toast.makeText(scanContext, "Not a location: $raw", Toast.LENGTH_LONG).show()
+        }
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (autoFocus) {
@@ -588,6 +621,25 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            IndustrialButton(
+                onClick = {
+                    scanner?.launch(
+                        ScanOptions()
+                            .setPrompt("Scan the location label")
+                            .setBeepEnabled(true)
+                            .setOrientationLocked(false),
+                    )
+                },
+                modifier = Modifier.width(64.dp).height(58.dp),
+                rivets = false,
+                depth = 4.dp,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("📷", fontSize = 16.sp)
+                    IndustrialLabel("Scan", fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
             OutlinedTextField(
                 value = parts.aisle,
                 onValueChange = { v -> onChange(parts.copy(aisle = v.filter { it.isDigit() }.take(2))) },
@@ -933,14 +985,14 @@ private fun ExportDialog(onPick: (ReportPeriod) -> Unit, onDismiss: () -> Unit) 
 // ---------------------------------------------------------------- Norm calculator
 
 @Composable
-private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     IndustrialButton(onClick = onClick, modifier = modifier.height(54.dp)) {
         IndustrialLabel(text, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun NumField(
+internal fun NumField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -966,7 +1018,7 @@ private fun NumField(
 
 /** Hours + minutes as two number fields (phone number keyboards often have no ":" key). */
 @Composable
-private fun HmField(label: String, initialMin: Int, stateKey: Any, onChange: (Int) -> Unit) {
+internal fun HmField(label: String, initialMin: Int, stateKey: Any, onChange: (Int) -> Unit) {
     var h by remember(stateKey) { mutableStateOf((initialMin / 60).toString()) }
     var m by remember(stateKey) { mutableStateOf((initialMin % 60).toString()) }
     fun emit() = onChange((h.toIntOrNull() ?: 0) * 60 + (m.toIntOrNull() ?: 0).coerceAtMost(59))
@@ -980,393 +1032,6 @@ private fun HmField(label: String, initialMin: Int, stateKey: Any, onChange: (In
     }
 }
 
-@Composable
-internal fun NormScreen(
-    logoSpace: Float,
-    key: String,
-    norm: Norm,
-    stats: DayStats?,
-    lostMs: Long,
-    onSave: (DayStats) -> Unit,
-    onSaveNorm: (Norm) -> Unit,
-    onBack: () -> Unit,
-) {
-    // What you type is a draft until you press SAVE.
-    var items by remember(key) { mutableStateOf(stats?.items?.takeIf { it > 0 }?.toString() ?: "") }
-    var shiftStart by remember(key) { mutableStateOf(stats?.shiftStart) }
-    var shiftEnd by remember(key) { mutableStateOf(stats?.shiftEnd) }
-    var showSettings by remember { mutableStateOf(false) }
-    var confirmLeave by remember { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val context = LocalContext.current
-
-    val itemCount = items.toIntOrNull() ?: 0
-    val dirty = itemCount != (stats?.items ?: 0) ||
-        shiftStart != stats?.shiftStart || shiftEnd != stats?.shiftEnd
-
-    // The day as it would be saved: used for the live working time / rating preview.
-    val draft = DayStats(key, itemCount, stats?.legacyOvertimeMin ?: 0, shiftStart, shiftEnd)
-    val workMin = workMinutes(norm, draft)
-
-    fun pickTime(current: Long?, fallbackHour: Int, onPicked: (Int, Int) -> Unit) {
-        val c = java.util.Calendar.getInstance()
-        if (current != null) c.timeInMillis = current
-        else { c.set(java.util.Calendar.HOUR_OF_DAY, fallbackHour); c.set(java.util.Calendar.MINUTE, 0) }
-        android.app.TimePickerDialog(
-            context,
-            { _, h, m -> onPicked(h, m) },
-            c.get(java.util.Calendar.HOUR_OF_DAY),
-            c.get(java.util.Calendar.MINUTE),
-            true,
-        ).show()
-    }
-
-    fun save() {
-        // remember when the item count was entered, so live pace compares it with the right time
-        val itemsAt = if (itemCount != (stats?.items ?: 0)) System.currentTimeMillis() else stats?.itemsAt
-        onSave(draft.copy(itemsAt = itemsAt))
-        focusManager.clearFocus()
-        keyboard?.hide()
-        Toast.makeText(context, "Saved: $itemCount items", Toast.LENGTH_SHORT).show()
-    }
-
-    fun leave() {
-        if (dirty) confirmLeave = true else onBack()
-    }
-
-    BackHandler(enabled = dirty) { confirmLeave = true }
-    if (confirmLeave) {
-        AlertDialog(
-            onDismissRequest = { confirmLeave = false },
-            title = { Text("Save changes?") },
-            text = { Text("You changed the items or shift times for this day but didn't save.") },
-            confirmButton = {
-                TextButton(onClick = { confirmLeave = false; save(); onBack() }) { Text("Save") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = StopRed) }
-                    TextButton(onClick = { confirmLeave = false }) { Text("Cancel") }
-                }
-            },
-        )
-    }
-
-    val result = computeNorm(norm, itemCount, workMin, lostMs)
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-    ) {
-        Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Norm · ${dayLabel(key)}", ::leave)
-        Spacer(Modifier.height(8.dp))
-
-        // Your day
-        PanelCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Items picked", fontWeight = FontWeight.Medium)
-                NumField(items, { items = it.take(6) }, Modifier.fillMaxWidth(), big = true, onDone = ::save)
-                Spacer(Modifier.height(14.dp))
-                Text("Shift", fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IndustrialButton(
-                        onClick = {
-                            pickTime(shiftStart, 6) { h, m ->
-                                val start = timeOnDay(key, h, m)
-                                shiftStart = start
-                                // keep the end after the start (a night shift ends the next day)
-                                shiftEnd?.let { e -> if (e <= start) shiftEnd = endAfter(start, e) }
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(64.dp),
-                        base = if (shiftStart != null) EtosBlue else Steel,
-                        contentColor = if (shiftStart != null) Color.White else Ink,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Start", fontSize = 12.sp)
-                            IndustrialLabel(shiftStart?.let { formatClock(it) } ?: "Set", fontSize = 20.sp,
-                                shadowColor = if (shiftStart != null) Color.Black else Color.White)
-                        }
-                    }
-                    IndustrialButton(
-                        onClick = {
-                            val start = shiftStart
-                            if (start == null) {
-                                Toast.makeText(context, "Set the shift start first", Toast.LENGTH_SHORT).show()
-                            } else {
-                                pickTime(shiftEnd, 14) { h, m -> shiftEnd = endAfter(start, timeOnDay(key, h, m)) }
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(64.dp),
-                        base = if (shiftEnd != null) EtosBlue else Steel,
-                        contentColor = if (shiftEnd != null) Color.White else Ink,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("End", fontSize = 12.sp)
-                            IndustrialLabel(shiftEnd?.let { formatClock(it) } ?: "Set", fontSize = 20.sp,
-                                shadowColor = if (shiftEnd != null) Color.Black else Color.White)
-                        }
-                    }
-                }
-                Text(
-                    "Tap to set or correct a time.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Working time", fontWeight = FontWeight.Medium)
-                        Text(
-                            when {
-                                draft.shiftRecorded -> {
-                                    val extra = workMin - norm.netMin
-                                    "Shift ${formatHm(workMin + norm.breakMin)} − ${formatHm(norm.breakMin)} breaks" +
-                                        (if (extra > 0) " · ${formatHm(extra)} over ${formatHm(norm.netMin)}" else "")
-                                }
-                                draft.legacyOvertimeMin > 0 ->
-                                    "Standard ${formatHm(norm.netMin)} + ${formatHm(draft.legacyOvertimeMin)} old overtime"
-                                shiftStart != null -> "Standard ${formatHm(norm.netMin)} until the shift end is set"
-                                else -> "Standard ${formatHm(norm.netMin)} (no shift times set)"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
-                        )
-                    }
-                    Text(
-                        formatHm(workMin),
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-                if (shiftStart != null || shiftEnd != null) {
-                    TextButton(onClick = { shiftStart = null; shiftEnd = null }) {
-                        Text("Clear shift times", color = StopRed)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                IndustrialButton(
-                    onClick = ::save,
-                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                    base = if (dirty) OkGreen else Gunmetal,
-                    contentColor = if (dirty) Color.White else HazardYellow,
-                    depth = 6.dp,
-                ) {
-                    IndustrialLabel(if (dirty) "Save" else "Saved ✓", fontSize = 22.sp)
-                }
-                Text(
-                    when {
-                        dirty -> "Not saved yet. Press SAVE (or ✓ on the keyboard)."
-                        stats != null && (stats.items > 0 || stats.shiftStart != null) -> "Saved: ${stats.items} items" +
-                            (shiftText(stats)?.let { " · shift $it" } ?: "")
-                        else -> "Nothing saved for this day yet."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (dirty) RackOrange else Muted,
-                    fontWeight = if (dirty) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        // Live pace (only while this day's shift is running)
-        val runningStart = shiftStart?.takeIf { shiftEnd == null && System.currentTimeMillis() - it < 20L * 3600_000L }
-        if (runningStart != null && itemCount > 0) {
-            var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(runningStart) {
-                while (true) {
-                    tick = System.currentTimeMillis()
-                    delay(30_000)
-                }
-            }
-            val itemsAt = if (itemCount != (stats?.items ?: 0)) tick else stats?.itemsAt
-            val pace = livePace(norm, itemCount, itemsAt, runningStart, tick)
-            if (pace != null) {
-                PanelCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("LIVE PACE", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
-                        RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 44.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-                        val diff = itemCount - pace.targetThen.roundToInt()
-                        Text(
-                            "100% pace = ${pace.targetThen.roundToInt()} items by ${formatClock(itemsAt ?: tick)} · you have $itemCount " +
-                                "(${if (diff >= 0) "+$diff" else "$diff"})",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        if (pace.itemsLeft == 0) {
-                            Text("100% for the full shift reached!", fontWeight = FontWeight.Bold, color = OkGreen)
-                        } else if (pace.neededPerHour != null) {
-                            Text(
-                                "Need ${pace.neededPerHour.roundToInt()} items/h until ${formatClock(pace.plannedEnd)} " +
-                                    "for 100% (${pace.itemsLeft} left)",
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                color = if (pace.neededPerHour <= norm.perHour) OkGreen else StopRed,
-                            )
-                        } else {
-                            Text("Planned shift end passed · ${pace.itemsLeft} short of 100%", fontWeight = FontWeight.Bold, color = StopRed)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                            Text("At this pace: ~${pace.projectedItems.roundToInt()} items → ", style = MaterialTheme.typography.bodyMedium)
-                            RatingText(formatPct(pace.projectedPct), pace.projectedPct, fontSize = 15.sp)
-                        }
-                        Text(
-                            "Breaks are spread evenly over the ${formatHm(norm.shiftMin)} shift. Update your items now and then to keep this accurate.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-
-        // Result
-        PanelCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (result == null) {
-                    Text("Shift must be longer than the breaks.", color = StopRed)
-                } else {
-                    Text(if (runningStart != null) "RATING · FULL SHIFT" else "RATING", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
-                    if (itemCount > 0) {
-                        RatingText(
-                            formatPct(result.pct),
-                            result.pct,
-                            fontSize = 56.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    } else {
-                        Text("—", fontSize = 56.sp, fontWeight = FontWeight.Black, color = Muted)
-                    }
-                    Text(
-                        "100% = ${ceil(result.target).toInt()} items in ${formatHm(result.netMin)} working time",
-                        textAlign = TextAlign.Center,
-                    )
-                    val diff = itemCount - result.target
-                    Text(
-                        if (diff < 0) "${ceil(-diff).toInt()} more items to reach 100%"
-                        else "${floor(diff).toInt()} items above norm",
-                        fontWeight = FontWeight.Bold,
-                        color = if (diff < 0) StopRed else OkGreen,
-                    )
-                    if (itemCount > 0) {
-                        Text(
-                            "Your pace ${formatOne(result.pacePerHour)}/h · norm ${formatOne(norm.perHour)}/h",
-                            color = Muted,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        // Empty locations
-        if (result != null) {
-            PanelCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Empty locations", fontWeight = FontWeight.Bold)
-                    if (lostMs <= 0) {
-                        Text("No waiting time logged for this day.", color = Muted)
-                    } else {
-                        Text("Waiting for PR: ${formatDuration(lostMs)}")
-                        Text("≈ ${result.lostItems.roundToInt()} items you could have picked at norm pace")
-                        if (itemCount > 0 && result.adjustedPct != null) {
-                            Text(
-                                "Rating without the waiting time: ${formatPct(result.adjustedPct)}",
-                                fontWeight = FontWeight.Bold,
-                                color = EtosBlue,
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        // Norm settings
-        PanelCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { showSettings = !showSettings },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Norm settings", fontWeight = FontWeight.Bold)
-                        Text(
-                            "100% = ${formatOne(norm.perHour)} items/hour · ${formatHm(norm.shiftMin)} shift with ${formatHm(norm.breakMin)} breaks",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
-                        )
-                    }
-                    Text(if (showSettings) "▲" else "▼", color = EtosBlue)
-                }
-                if (showSettings) {
-                    var nItems by remember { mutableStateOf(norm.perHour.roundToInt().toString()) }
-                    var nShift by remember { mutableIntStateOf(norm.shiftMin) }
-                    var nBreak by remember { mutableIntStateOf(norm.breakMin) }
-                    val draftItems = nItems.toIntOrNull() ?: 0
-                    val draft = Norm(draftItems.toDouble(), nShift, nBreak)
-                    val valid = draftItems > 0 && nShift > nBreak
-                    val normDirty = draft != norm
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Items per hour (100%)", Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        NumField(nItems, { nItems = it.take(6) }, Modifier.width(120.dp))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    HmField("Norm shift", norm.shiftMin, "normShift") { nShift = it }
-                    Spacer(Modifier.height(6.dp))
-                    HmField("Norm breaks", norm.breakMin, "normBreak") { nBreak = it }
-                    Text(
-                        if (valid) "= ${formatOne(draft.shiftItems)} items for 100% in ${formatHm(draft.netMin)} working time"
-                        else "Items must be above 0 and the shift longer than the breaks",
-                        color = if (valid) EtosBlue else StopRed,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-                    )
-                    IndustrialButton(
-                        onClick = {
-                            if (valid) {
-                                onSaveNorm(draft)
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                Toast.makeText(context, "Norm saved", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        base = if (normDirty && valid) OkGreen else Gunmetal,
-                        contentColor = if (normDirty && valid) Color.White else HazardYellow,
-                    ) {
-                        IndustrialLabel(if (normDirty) "Save norm" else "Norm saved ✓", fontSize = 18.sp)
-                    }
-                    if (normDirty) {
-                        Text(
-                            "Not saved yet",
-                            color = RackOrange,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-    }
-}
 
 @Composable
 private fun NormLineView(line: NormLine) {
@@ -1380,13 +1045,25 @@ private fun NormLineView(line: NormLine) {
             RatingText(formatPct(line.adjustedPct), line.adjustedPct, fontSize = 15.sp)
         }
     }
-    val ot = line.shiftText?.let { " · $it" } ?: ""
-    Text("${line.items} items$ot", fontSize = 12.sp, color = Muted)
+    val parts = ArrayList<String>()
+    if (line.items > 0) parts.add("${line.items} case")
+    if (line.unitItems > 0) parts.add("${line.unitItems} unit")
+    if (line.oddMin >= 0.5) parts.add("odd ${formatHm(Math.round(line.oddMin).toInt())}")
+    line.shiftText?.let { parts.add(it) }
+    Text(parts.joinToString(" · "), fontSize = 12.sp, color = Muted)
 }
 
 /** Shift start / end for the day, right under the logo. */
 @Composable
-private fun ShiftBar(shift: DayStats?, norm: Norm, onShiftStart: () -> Unit, onShiftEnd: () -> Unit, onOpenNorm: () -> Unit) {
+private fun ShiftBar(
+    shift: DayStats?,
+    swaps: List<Swap>,
+    norm: Norm,
+    onShiftStart: () -> Unit,
+    onShiftEnd: () -> Unit,
+    onSwap: (Position) -> Unit,
+    onOpenNorm: () -> Unit,
+) {
     var confirmEnd by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val start = shift?.shiftStart
@@ -1413,15 +1090,20 @@ private fun ShiftBar(shift: DayStats?, norm: Norm, onShiftStart: () -> Unit, onS
                     }
                     end == null -> {
                         Text("Shift since ${formatClock(start)}", fontWeight = FontWeight.Bold)
-                        Text("${formatHm(((now - start) / 60000L).toInt())} on the clock", fontSize = 12.sp, color = Muted)
-                        val items = shift.items
-                        val pace = if (items > 0) livePace(norm, items, shift.itemsAt, start, now) else null
+                        val cur = positionAt(swaps, now)
+                        val since = swaps.filter { it.at <= now }.maxByOrNull { it.at }?.at?.coerceAtLeast(start) ?: start
+                        Text(
+                            "${formatHm(((now - start) / 60000L).toInt())} on the clock · ${cur.short} since ${formatClock(since)}",
+                            fontSize = 12.sp,
+                            color = Muted,
+                        )
+                        val pace = livePace(norm, shift, swaps, now)
                         if (pace != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Pace ", fontSize = 12.sp, color = Muted)
                                 RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 13.sp)
                                 pace.neededPerHour?.let {
-                                    Text(" · need ${it.roundToInt()}/h", fontSize = 12.sp, color = Muted)
+                                    Text(" · need ${it.roundToInt()} ${pace.current.short.lowercase()}/h", fontSize = 12.sp, color = Muted)
                                 }
                             }
                         } else {
@@ -1448,6 +1130,16 @@ private fun ShiftBar(shift: DayStats?, norm: Norm, onShiftStart: () -> Unit, onS
                     depth = 4.dp,
                 ) { IndustrialLabel("End shift", fontSize = 14.sp) }
                 else -> Text("✓", fontSize = 26.sp, color = OkGreen, modifier = Modifier.padding(end = 12.dp))
+            }
+        }
+        if (start != null && end == null) {
+            Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+                PositionPicker(positionAt(swaps, now), onPick = { p ->
+                    if (p != positionAt(swaps, System.currentTimeMillis())) {
+                        now = System.currentTimeMillis()
+                        onSwap(p)
+                    }
+                }, height = 46)
             }
         }
     }

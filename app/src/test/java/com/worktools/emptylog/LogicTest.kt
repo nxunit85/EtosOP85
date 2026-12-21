@@ -70,17 +70,74 @@ class LogicTest {
 
     @Test
     fun livePaceMath() {
-        val norm = Norm() // 175/h, 8:30 shift, 1:00 breaks
+        val norm = Norm() // case 175/h, 8:30 shift, 1:00 breaks
         val key = "2026-12-16"
         val start = timeOnDay(key, 6, 0)
         val at = timeOnDay(key, 10, 15) // 4:15 on the clock = 3:45 working (breaks spread evenly)
-        val p = livePace(norm, 700, at, start, at)!!
-        assertEquals(225.0, p.workedMin, 0.01)
-        assertEquals(656.25, p.targetThen, 0.01)          // 175 × 3.75
-        assertEquals(700 / 656.25 * 100, p.pctSoFar, 0.01)
-        assertEquals(613, p.itemsLeft)                     // 1312.5 - 700, rounded up
-        assertEquals(612.5 / 3.75, p.neededPerHour!!, 0.01) // 3:45 working left
+        val st = DayStats(key, 700, 0, start, null, itemsAt = at)
+        val p = livePace(norm, st, listOf(Swap(1, key, Position.CASE, start)), at)!!
+        assertEquals(700 / 656.25 * 100, p.pctSoFar, 0.01)   // 175 × 3.75 = 656.25
+        assertEquals(Position.CASE, p.current)
+        assertEquals(613, p.itemsLeft)                        // 1312.5 - 700, rounded up
+        assertEquals(612.5 / 3.75, p.neededPerHour!!, 0.01)   // 3:45 working left
         assertEquals(timeOnDay(key, 14, 30), p.plannedEnd)
+    }
+
+    @Test
+    fun mixedPositionsDay() {
+        val norm = Norm() // case 175/h, unit 420/h
+        assertEquals(420.0, norm.unitPerHour, 0.0)
+        val key = "2026-12-21"
+        val start = timeOnDay(key, 6, 0)
+        val end = timeOnDay(key, 14, 30)                    // 8:30 clock, 7:30 working (×15/17)
+        val swaps = listOf(
+            Swap(1, key, Position.CASE, start),
+            Swap(2, key, Position.ODD, timeOnDay(key, 8, 0)),   // 2:00 case
+            Swap(3, key, Position.UNIT, timeOnDay(key, 9, 0)),  // 1:00 odd, then 5:30 unit
+        )
+        val f = 450.0 / 510.0
+        val st = DayStats(key, 300, 0, start, end, unitItems = 1500)
+        val e = evalDay(norm, st, swaps, emptyList(), timeOnDay(key, 20, 0))
+        assertEquals(120 * f, e.caseWorkMin, 0.01)
+        assertEquals(60 * f, e.oddWorkMin, 0.01)
+        assertEquals(330 * f, e.unitWorkMin, 0.01)
+        assertEquals(450.0, e.totalWorkMin, 0.01)
+        val earned = 300 * 60.0 / 175 + 1500 * 60.0 / 420
+        assertEquals(earned / ((120 + 330) * f) * 100, e.pct!!, 0.01)   // odd job left out
+        assertEquals(300 * 60.0 / 175 / (120 * f) * 100, e.casePct!!, 0.01)
+        assertEquals(1500 * 60.0 / 420 / (330 * f) * 100, e.unitPct!!, 0.01)
+    }
+
+    @Test
+    fun oldDaysWithoutSwapsAreCasePicking() {
+        val norm = Norm()
+        val key = "2026-12-01"
+        val st = DayStats(key, 1312, 0, timeOnDay(key, 6, 0), timeOnDay(key, 14, 30))
+        val e = evalDay(norm, st, emptyList(), emptyList(), timeOnDay(key, 20, 0))
+        assertEquals(450.0, e.caseWorkMin, 0.01)
+        assertEquals(0.0, e.unitWorkMin, 0.0)
+        assertEquals(1312 / 1312.5 * 100, e.pct!!, 0.01)
+    }
+
+    @Test
+    fun waitsDuringOddJobDontCount() {
+        val norm = Norm()
+        val key = "2026-12-21"
+        val start = timeOnDay(key, 6, 0)
+        val swaps = listOf(Swap(1, key, Position.CASE, start), Swap(2, key, Position.ODD, timeOnDay(key, 10, 0)))
+        val waits = listOf(
+            LogEntry(1, timeOnDay(key, 7, 0), timeOnDay(key, 7, 10), "5-547-P4", ""),   // case: counts
+            LogEntry(2, timeOnDay(key, 11, 0), timeOnDay(key, 11, 20), "5-226-P", ""),  // odd job: doesn't
+        )
+        val e = evalDay(norm, DayStats(key, 600, 0, start, timeOnDay(key, 14, 30)), swaps, waits, timeOnDay(key, 20, 0))
+        assertEquals(10.0, e.lostMin, 0.01)
+    }
+
+    @Test
+    fun scannerFindsLocationInText() {
+        assertEquals("5-547-P4", LOCATION_IN_TEXT.find("LOC:5-547-P4;")?.value)
+        assertEquals("7-334-PB", LOCATION_IN_TEXT.find("7-334-PB")?.value)
+        assertEquals(null, LOCATION_IN_TEXT.find("SEALZONE")?.value)
     }
 
     @Test

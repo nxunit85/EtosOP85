@@ -27,13 +27,14 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------- Calculations
 
 /**
- * Rating over a period. Weighted by working time, like a rating over several days:
- * total items picked ÷ total norm items for all the working time in the period.
+ * Rating over a period, weighted by working time: all norm time earned ÷ all time spent on norm work
+ * (case + unit; odd jobs don't count).
  */
 data class PeriodStats(
     val label: String,
     val days: Int,
-    val items: Int,
+    val items: Int,             // case items
+    val unitItems: Int,
     val rawPct: Double?,        // as the system counts it
     val adjustedPct: Double?,   // with PR waiting time taken out of the working time
     val avgItemsPerDay: Double?,
@@ -47,9 +48,15 @@ data class AllStats(
     val running: DayStats?,          // today's shift if still running (not counted yet)
     val runningPace: LivePace?,
     val periods: List<PeriodStats>,
-    val totalItems: Int,
+    val totalItems: Int,             // case
+    val totalUnitItems: Int,
     val daysWithItems: Int,
     val totalWorkMin: Int,
+    val caseWorkMin: Int,
+    val unitWorkMin: Int,
+    val oddWorkMin: Int,
+    val casePct: Double?,
+    val unitPct: Double?,
     val totalOvertimeMin: Int,
     val overtimeDays: Int,
     val emptyCount: Int,
@@ -72,38 +79,52 @@ private fun dayKeyDaysAgo(now: Long, daysAgo: Int): String {
     return dayKey(c.timeInMillis)
 }
 
-fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>, now: Long): AllStats {
-    val lostByDay = logs.groupBy { dayKey(it.startedAt) }.mapValues { e -> e.value.sumOf { it.durationMs } }
+fun computeStats(
+    norm: Norm,
+    logs: List<LogEntry>,
+    stats: Map<String, DayStats>,
+    now: Long,
+    swaps: Map<String, List<Swap>> = emptyMap(),
+): AllStats {
+    val logsByDay = logs.groupBy { dayKey(it.startedAt) }
+    val lostByDay = logsByDay.mapValues { e -> e.value.sumOf { it.durationMs } }
     // A day only counts once its shift has ended, so mid-shift numbers don't drag the averages down.
     val running = stats.values.filter { it.inProgress(now) }.maxByOrNull { it.shiftStart!! }
-    val workedDays = stats.values.filter { it.items > 0 && !it.inProgress(now) }.sortedBy { it.day }
+    val workedDays = stats.values
+        .filter { it.items + it.unitItems > 0 && !it.inProgress(now) }
+        .sortedBy { it.day }
+    val evals = workedDays.associate { d ->
+        d.day to evalDay(norm, d, swaps[d.day].orEmpty(), logsByDay[d.day].orEmpty(), now)
+    }
 
     fun period(label: String, fromKey: String?): PeriodStats {
         val days = workedDays.filter { fromKey == null || it.day >= fromKey }
-        var items = 0
-        var target = 0.0
-        var adjustedTarget = 0.0
+        var earned = 0.0
+        var normWork = 0.0
+        var lost = 0.0
         for (d in days) {
-            val r = computeNorm(norm, d.items, workMinutes(norm, d), lostByDay[d.day] ?: 0L) ?: continue
-            items += d.items
-            target += r.target
-            adjustedTarget += norm.perHour * (r.netMin - r.lostMin).coerceAtLeast(0.0) / 60.0
+            val e = evals.getValue(d.day)
+            if (e.pct == null) continue
+            earned += e.earnedMin
+            normWork += e.normWorkMin
+            lost += e.lostMin
         }
+        val items = days.sumOf { it.items }
+        val unit = days.sumOf { it.unitItems }
         return PeriodStats(
             label = label,
             days = days.size,
             items = items,
-            rawPct = if (target > 0) items / target * 100.0 else null,
-            adjustedPct = if (adjustedTarget > 0) items / adjustedTarget * 100.0 else null,
-            avgItemsPerDay = if (days.isNotEmpty()) items.toDouble() / days.size else null,
+            unitItems = unit,
+            rawPct = if (normWork >= 1.0) earned / normWork * 100.0 else null,
+            adjustedPct = if (normWork - lost >= 1.0) earned / (normWork - lost) * 100.0 else null,
+            avgItemsPerDay = if (days.isNotEmpty()) (items + unit).toDouble() / days.size else null,
         )
     }
 
     val ratings = workedDays.mapNotNull { d ->
-        val lost = lostByDay[d.day] ?: 0L
-        computeNorm(norm, d.items, workMinutes(norm, d), lost)?.let {
-            DayRating(d.day, it.pct, if (lost > 0) it.adjustedPct else it.pct)
-        }
+        val e = evals.getValue(d.day)
+        e.pct?.let { DayRating(d.day, it, if (e.lostMin > 0) e.adjustedPct else it) }
     }
 
     val lostMs = logs.sumOf { it.durationMs }
@@ -117,21 +138,33 @@ fun computeStats(norm: Norm, logs: List<LogEntry>, stats: Map<String, DayStats>,
         .sortedWith(compareByDescending<LocationStat> { it.count }.thenByDescending { it.totalMs })
         .take(3)
 
+    val caseW = evals.values.sumOf { it.caseWorkMin }
+    val unitW = evals.values.sumOf { it.unitWorkMin }
+    val oddW = evals.values.sumOf { it.oddWorkMin }
+    val caseItems = workedDays.sumOf { it.items }
+    val unitItems = workedDays.sumOf { it.unitItems }
+
     return AllStats(
         running = running,
-        runningPace = running?.takeIf { it.items > 0 }?.let { livePace(norm, it.items, it.itemsAt, it.shiftStart!!, now) },
+        runningPace = running?.let { livePace(norm, it, swaps[it.day].orEmpty(), now) },
         periods = listOf(
             period("Today", dayKeyDaysAgo(now, 0)),
             period("Last 7 days", dayKeyDaysAgo(now, 6)),
             period("Last 30 days", dayKeyDaysAgo(now, 29)),
             period("All time", null),
         ),
-        totalItems = workedDays.sumOf { it.items },
+        totalItems = caseItems,
+        totalUnitItems = unitItems,
         daysWithItems = workedDays.size,
-        totalWorkMin = workedDays.sumOf { workMinutes(norm, it) },
-        // Overtime = working time beyond the standard 7:30 (from recorded shifts or old overtime entries).
-        totalOvertimeMin = workedDays.sumOf { (workMinutes(norm, it) - norm.netMin).coerceAtLeast(0) },
-        overtimeDays = workedDays.count { workMinutes(norm, it) > norm.netMin },
+        totalWorkMin = evals.values.sumOf { it.totalWorkMin }.roundToInt(),
+        caseWorkMin = caseW.roundToInt(),
+        unitWorkMin = unitW.roundToInt(),
+        oddWorkMin = oddW.roundToInt(),
+        casePct = if (caseW >= 1.0 && caseItems > 0) caseItems * 60.0 / norm.perHour / caseW * 100.0 else null,
+        unitPct = if (unitW >= 1.0 && unitItems > 0) unitItems * 60.0 / norm.unitPerHour / unitW * 100.0 else null,
+        // Overtime = working time beyond the standard 7:30.
+        totalOvertimeMin = evals.values.sumOf { (it.totalWorkMin - norm.netMin).coerceAtLeast(0.0) }.roundToInt(),
+        overtimeDays = evals.values.count { it.totalWorkMin > norm.netMin + 0.5 },
         emptyCount = logs.size,
         lostMs = lostMs,
         avgWaitMs = if (logs.isNotEmpty()) lostMs / logs.size else null,
@@ -251,13 +284,17 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
             Column(Modifier.padding(16.dp)) {
                 SectionTitle("Production")
                 StatRow("Days with items entered", data.daysWithItems.toString())
-                StatRow("Total items", data.totalItems.toString())
+                StatRow("Case items", data.totalItems.toString())
+                StatRow("Unit items", data.totalUnitItems.toString())
                 data.periods.forEach { p ->
                     if (p.label != "Today" && p.avgItemsPerDay != null) {
-                        StatRow("Avg items/day · ${p.label.lowercase()}", p.avgItemsPerDay.roundToInt().toString())
+                        StatRow("Avg items/day (case+unit) · ${p.label.lowercase()}", p.avgItemsPerDay.roundToInt().toString())
                     }
                 }
                 StatRow("Total working time", formatHm(data.totalWorkMin))
+                StatRow("  Case picking", formatHm(data.caseWorkMin) + (data.casePct?.let { " · " + formatPct(it) } ?: ""))
+                StatRow("  Unit picking", formatHm(data.unitWorkMin) + (data.unitPct?.let { " · " + formatPct(it) } ?: ""))
+                StatRow("  Odd job (no norm)", formatHm(data.oddWorkMin))
                 StatRow(
                     "Overtime",
                     if (data.totalOvertimeMin > 0) "${formatHm(data.totalOvertimeMin)} on ${data.overtimeDays} day(s)" else "none",

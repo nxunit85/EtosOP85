@@ -22,7 +22,7 @@ data class LogEntry(
  * START is pressed, so it survives the screen turning off, the app being closed,
  * or the phone restarting.
  */
-class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5) {
+class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -35,14 +35,16 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5
         )
         db.execSQL("CREATE INDEX idx_logs_started ON logs(started_at)")
         createDayStats(db)
+        createSwaps(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // v2 added the norm calculator's per-day numbers, v3 overtime, v4 shift start/end,
-        // v5 the time the item count was last saved (for live pace).
+        // v5 the time the item count was last saved (for live pace), v6 unit items + position swaps.
         // Existing logs and days are always kept.
         if (oldVersion < 2) {
             createDayStats(db)
+            createSwaps(db)
             return
         }
         if (oldVersion < 3) db.execSQL("ALTER TABLE day_stats ADD COLUMN overtime_min INTEGER NOT NULL DEFAULT 0")
@@ -51,6 +53,10 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5
             db.execSQL("ALTER TABLE day_stats ADD COLUMN shift_end INTEGER")
         }
         if (oldVersion < 5) db.execSQL("ALTER TABLE day_stats ADD COLUMN items_at INTEGER")
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE day_stats ADD COLUMN unit_items INTEGER NOT NULL DEFAULT 0")
+            createSwaps(db)
+        }
     }
 
     private fun createDayStats(db: SQLiteDatabase) {
@@ -63,14 +69,15 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5
                 "overtime_min INTEGER NOT NULL DEFAULT 0, " + // only set by the old overtime button
                 "shift_start INTEGER, " +
                 "shift_end INTEGER, " +
-                "items_at INTEGER)"
+                "items_at INTEGER, " +
+                "unit_items INTEGER NOT NULL DEFAULT 0)"
         )
     }
 
     fun allDayStats(): Map<String, DayStats> {
         val result = HashMap<String, DayStats>()
         readableDatabase.query(
-            "day_stats", arrayOf("day", "items", "overtime_min", "shift_start", "shift_end", "items_at"),
+            "day_stats", arrayOf("day", "items", "overtime_min", "shift_start", "shift_end", "items_at", "unit_items"),
             null, null, null, null, null
         ).use { c ->
             while (c.moveToNext()) {
@@ -81,6 +88,7 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5
                     shiftStart = if (c.isNull(3)) null else c.getLong(3),
                     shiftEnd = if (c.isNull(4)) null else c.getLong(4),
                     itemsAt = if (c.isNull(5)) null else c.getLong(5),
+                    unitItems = c.getInt(6),
                 )
                 result[s.day] = s
             }
@@ -96,6 +104,7 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5
             if (s.shiftStart != null) put("shift_start", s.shiftStart) else putNull("shift_start")
             if (s.shiftEnd != null) put("shift_end", s.shiftEnd) else putNull("shift_end")
             if (s.itemsAt != null) put("items_at", s.itemsAt) else putNull("items_at")
+            put("unit_items", s.unitItems)
         }
         writableDatabase.insertWithOnConflict("day_stats", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -159,5 +168,52 @@ class LogDb(context: Context) : SQLiteOpenHelper(context, "emptylog.db", null, 5
             }
         }
         return result
+    }
+
+    // ------------------------------------------------------------ position swaps
+
+    private fun createSwaps(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS swaps (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "day TEXT NOT NULL, " +
+                "position TEXT NOT NULL, " +
+                "at INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_swaps_day ON swaps(day)")
+    }
+
+    /** All swaps, grouped by day, oldest first. */
+    fun allSwaps(): Map<String, List<Swap>> {
+        val out = ArrayList<Swap>()
+        readableDatabase.query("swaps", arrayOf("id", "day", "position", "at"), null, null, null, null, "at ASC").use { c ->
+            while (c.moveToNext()) out.add(Swap(c.getLong(0), c.getString(1), Position.fromCode(c.getString(2)), c.getLong(3)))
+        }
+        return out.groupBy { it.day }
+    }
+
+    fun addSwap(day: String, position: Position, at: Long): Long {
+        val v = ContentValues().apply {
+            put("day", day)
+            put("position", position.code)
+            put("at", at)
+        }
+        return writableDatabase.insert("swaps", null, v)
+    }
+
+    fun updateSwap(id: Long, position: Position, at: Long) {
+        val v = ContentValues().apply {
+            put("position", position.code)
+            put("at", at)
+        }
+        writableDatabase.update("swaps", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun deleteSwap(id: Long) {
+        writableDatabase.delete("swaps", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun deleteSwaps(day: String) {
+        writableDatabase.delete("swaps", "day = ?", arrayOf(day))
     }
 }

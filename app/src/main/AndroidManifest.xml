@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- No INTERNET permission: the app is fully offline and data never leaves the phone. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Reminders: PR honk every 10 min and the shift-end nudge, also with the screen locked. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -27,6 +28,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Location label scanner: follow the phone's orientation (portrait). -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
 

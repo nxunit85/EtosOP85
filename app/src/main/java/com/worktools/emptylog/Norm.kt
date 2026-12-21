@@ -7,7 +7,12 @@ import java.util.Locale
  * The 100% norm: [items] picked in a shift of [shiftMin] minutes that includes [breakMin] minutes of breaks.
  * Case picker: 175 items per working hour; 8:30 shift with 1:00 breaks = 7:30 working time (1312.5 items).
  */
-data class Norm(val perHour: Double = 175.0, val shiftMin: Int = 510, val breakMin: Int = 60) {
+data class Norm(
+    val perHour: Double = 175.0,      // case picking: items per working hour
+    val shiftMin: Int = 510,
+    val breakMin: Int = 60,
+    val unitPerHour: Double = 420.0,  // unit picking: items per working hour
+) {
     val netMin: Int get() = shiftMin - breakMin
     /** Items for 100% over a full standard shift (175/h × 7:30 = 1312.5). */
     val shiftItems: Double get() = perHour * netMin / 60.0
@@ -23,7 +28,8 @@ data class DayStats(
     val legacyOvertimeMin: Int = 0,
     val shiftStart: Long? = null,
     val shiftEnd: Long? = null,
-    val itemsAt: Long? = null,   // when the item count was last saved (live pace)
+    val itemsAt: Long? = null,   // when the item counts were last saved (live pace)
+    val unitItems: Int = 0,      // unit picking items ([items] is case picking)
 ) {
     val shiftRecorded: Boolean get() = shiftStart != null && shiftEnd != null && shiftEnd > shiftStart
 }
@@ -78,26 +84,26 @@ fun computeNorm(norm: Norm, items: Int, workMin: Int, lostMs: Long): NormResult?
 
 /** Rating summary for a day card: raw rating, and rating with PR waiting time left out (null if no waits). */
 data class NormLine(
-    val items: Int,
-    val workMin: Int,
+    val items: Int,              // case items
+    val unitItems: Int,
+    val oddMin: Double,
     val shiftText: String?,
     val pct: Double,
     val adjustedPct: Double?,
-    val live: Boolean = false,   // shift still running: pct is the pace so far, not the full-shift rating
+    val live: Boolean = false,   // shift still running: pct is the pace so far, not the final rating
 )
 
-/** Null if no items were entered for that day. */
-fun normLine(norm: Norm, stats: DayStats?, lostMs: Long, now: Long = System.currentTimeMillis()): NormLine? {
-    if (stats == null || stats.items <= 0) return null
-    val start = stats.shiftStart
-    if (start != null && stats.shiftEnd == null && now - start < 20L * 3600_000L) {
-        livePace(norm, stats.items, stats.itemsAt, start, now)?.let { p ->
-            return NormLine(stats.items, workMinutes(norm, stats), shiftText(stats), p.pctSoFar, null, live = true)
-        }
+/** Summary for a day card. Null if no items were entered for that day. */
+fun normLine(norm: Norm, stats: DayStats?, swaps: List<Swap>, waits: List<LogEntry>, now: Long = System.currentTimeMillis()): NormLine? {
+    if (stats == null || stats.items + stats.unitItems <= 0) return null
+    if (stats.inProgress(now)) {
+        val p = livePace(norm, stats, swaps, now) ?: return null
+        val e = evalDay(norm, stats, swaps, waits, now)
+        return NormLine(stats.items, stats.unitItems, e.oddWorkMin, shiftText(stats), p.pctSoFar, null, live = true)
     }
-    val work = workMinutes(norm, stats)
-    val r = computeNorm(norm, stats.items, work, lostMs) ?: return null
-    return NormLine(stats.items, work, shiftText(stats), r.pct, if (lostMs > 0) r.adjustedPct else null)
+    val e = evalDay(norm, stats, swaps, waits, now)
+    val pct = e.pct ?: return null
+    return NormLine(stats.items, stats.unitItems, e.oddWorkMin, shiftText(stats), pct, if (e.lostMin > 0) e.adjustedPct else null)
 }
 
 /** "06:00–14:30", "06:00–…" while the shift runs, or null if no shift start was recorded. */
@@ -122,6 +128,7 @@ class NormSettings(context: Context) {
         val d = Norm()
         return Norm(
             perHour = prefs.getFloat("per_hour", d.perHour.toFloat()).toDouble(),
+            unitPerHour = prefs.getFloat("unit_per_hour", d.unitPerHour.toFloat()).toDouble(),
             shiftMin = prefs.getInt("shift_min", d.shiftMin),
             breakMin = prefs.getInt("break_min", d.breakMin),
         )
@@ -130,54 +137,9 @@ class NormSettings(context: Context) {
     fun save(n: Norm) {
         prefs.edit()
             .putFloat("per_hour", n.perHour.toFloat())
+            .putFloat("unit_per_hour", n.unitPerHour.toFloat())
             .putInt("shift_min", n.shiftMin)
             .putInt("break_min", n.breakMin)
             .apply()
     }
-}
-
-/**
- * Live pace during a running shift, based on the item count you last saved.
- * Breaks are spread evenly over the planned shift (8:30 shift, 1:00 breaks -> 7:30 working).
- */
-data class LivePace(
-    val workedMin: Double,        // working minutes up to when the items were saved
-    val targetThen: Double,       // items a 100% picker would have had by then
-    val pctSoFar: Double,         // your rating so far
-    val itemsLeft: Int,           // items still needed for 100% of the full shift
-    val remainingWorkMin: Double, // working minutes left until the planned shift end
-    val neededPerHour: Double?,   // items/hour needed from now on to reach 100%
-    val projectedItems: Double,   // items at the end of the shift if you keep this pace
-    val projectedPct: Double,
-    val plannedEnd: Long,
-)
-
-fun livePace(norm: Norm, items: Int, itemsAt: Long?, shiftStart: Long, now: Long): LivePace? {
-    if (norm.shiftMin <= 0 || norm.netMin <= 0 || norm.perHour <= 0.0) return null
-    val ratio = norm.netMin.toDouble() / norm.shiftMin
-    fun worked(at: Long): Double {
-        val elapsed = (at - shiftStart) / 60000.0
-        if (elapsed <= 0) return 0.0
-        return if (elapsed <= norm.shiftMin) elapsed * ratio else norm.netMin + (elapsed - norm.shiftMin)
-    }
-    val at = (itemsAt ?: now).coerceIn(shiftStart, now)
-    val workedThen = worked(at)
-    if (workedThen < 1.0) return null
-    val targetThen = norm.perHour * workedThen / 60.0
-    val plannedEnd = shiftStart + norm.shiftMin * 60_000L
-    val remaining = ((plannedEnd - now) / 60000.0).coerceAtLeast(0.0) * ratio
-    val left = kotlin.math.ceil(norm.shiftItems - items).toInt().coerceAtLeast(0)
-    val pacePerMin = items / workedThen
-    val projected = items + pacePerMin * remaining
-    return LivePace(
-        workedMin = workedThen,
-        targetThen = targetThen,
-        pctSoFar = items / targetThen * 100.0,
-        itemsLeft = left,
-        remainingWorkMin = remaining,
-        neededPerHour = if (remaining >= 1.0) (norm.shiftItems - items).coerceAtLeast(0.0) / (remaining / 60.0) else null,
-        projectedItems = projected,
-        projectedPct = projected / norm.shiftItems * 100.0,
-        plannedEnd = plannedEnd,
-    )
 }

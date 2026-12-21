@@ -32,6 +32,9 @@ fun parseLocation(s: String): LocationParts {
     return LocationParts(p.getOrElse(0) { "" }, p.getOrElse(1) { "" }, slot, number)
 }
 
+/** Finds a location inside scanned text (labels may carry extra text around it). */
+val LOCATION_IN_TEXT = Regex("\\d{1,2}-\\d{1,4}-P[A-D]?\\d{0,2}")
+
 /** e.g. 5-226-P, 7-334-PB or 5-547-P4 */
 fun isValidLocation(s: String): Boolean = LOCATION_REGEX.matches(s)
 

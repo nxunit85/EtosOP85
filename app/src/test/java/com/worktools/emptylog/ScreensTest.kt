@@ -62,12 +62,32 @@ class ScreensTest {
         }
     }
 
+    private val swapsByDay = mapOf(
+        dayKey(now) to listOf(
+            Swap(1, dayKey(now), Position.CASE, now - 4 * 3600_000L),
+            Swap(2, dayKey(now), Position.UNIT, now - 2 * 3600_000L),
+        ),
+        dayKey(now - day) to listOf(
+            Swap(3, dayKey(now - day), Position.CASE, now - day - 9 * 3600_000L),
+            Swap(4, dayKey(now - day), Position.ODD, now - day - 6 * 3600_000L),
+            Swap(5, dayKey(now - day), Position.UNIT, now - day - 5 * 3600_000L),
+        ),
+    )
+
+    @androidx.compose.runtime.Composable
+    private fun normScreen(ls: Float, key: String) = NormScreen(
+        logoSpace = ls, key = key, norm = norm, stats = stats[key]?.copy(unitItems = 900),
+        swaps = swapsByDay[key].orEmpty(), waits = logs.filter { dayKey(it.startedAt) == key },
+        onSave = {}, onSaveNorm = {}, onAddSwap = { _, _ -> }, onUpdateSwap = {}, onDeleteSwap = {}, onClearSwaps = {}, onBack = {},
+    )
+
     @Test
     fun main_idle() = frame { ls ->
         MainScreen(
             logoSpace = ls, open = null, logs = logs,
             todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
             shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
+            shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
             onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
         )
@@ -79,6 +99,7 @@ class ScreensTest {
             logoSpace = ls, open = LogEntry(99, now - 754_000L, null, "5-547-P4", ""), logs = logs,
             todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
             shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
+            shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
             onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
             onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
         )
@@ -87,13 +108,13 @@ class ScreensTest {
     @Test
     fun norm() {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3000))
-        frame { ls -> NormScreen(ls, dayKey(now - day), norm, stats[dayKey(now - day)], 940_000L, {}, {}, {}) }
+        frame { ls -> normScreen(ls, dayKey(now - day)) }
     }
 
     @Test
     fun norm_live() {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3200))
-        frame { ls -> NormScreen(ls, dayKey(now), norm, stats[dayKey(now)], lostToday, {}, {}, {}) }
+        frame { ls -> normScreen(ls, dayKey(now)) }
     }
 
     @Test
@@ -116,6 +137,7 @@ class ScreensTest {
                 logoSpace = ls, open = null, logs = logs,
                 todayNorm = normLine(norm, stats[dayKey(now)], lostToday),
                 shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
+            shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
                 onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
                 onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
             )
