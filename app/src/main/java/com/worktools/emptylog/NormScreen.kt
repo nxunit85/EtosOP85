@@ -395,7 +395,7 @@ internal fun NormScreen(
                     val adj = eval.adjustedPct
                     if (adj != null && eval.hasItems) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Rating without the waiting time: ", fontWeight = FontWeight.Bold, color = EtosBlue)
+                            Text("Rating excl. PR waits: ", fontWeight = FontWeight.Bold, color = EtosBlue)
                             RatingText(formatPct(adj), adj, fontSize = 15.sp)
                         }
                     }
