@@ -107,13 +107,13 @@ class ScreensTest {
 
     @Test
     fun norm() {
-        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3000))
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 7600))
         frame { ls -> normScreen(ls, dayKey(now - day)) }
     }
 
     @Test
     fun norm_live() {
-        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3200))
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 7600))
         frame { ls -> normScreen(ls, dayKey(now)) }
     }
 

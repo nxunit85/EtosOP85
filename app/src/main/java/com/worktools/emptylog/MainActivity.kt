@@ -1092,19 +1092,16 @@ private fun ShiftBar(
                         Text("Shift since ${formatClock(start)}", fontWeight = FontWeight.Bold)
                         val cur = positionAt(swaps, now)
                         val since = swaps.filter { it.at <= now }.maxByOrNull { it.at }?.at?.coerceAtLeast(start) ?: start
-                        Text(
-                            "${formatHm(((now - start) / 60000L).toInt())} on the clock · ${cur.short} since ${formatClock(since)}",
-                            fontSize = 12.sp,
-                            color = Muted,
-                        )
+                        Text("${formatHm(((now - start) / 60000L).toInt())} on the clock", fontSize = 12.sp, color = Muted)
+                        Text("${cur.label} since ${formatClock(since)}", fontSize = 12.sp, color = positionColor(cur), fontWeight = FontWeight.Bold)
                         val pace = livePace(norm, shift, swaps, now)
                         if (pace != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Pace ", fontSize = 12.sp, color = Muted)
                                 RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 13.sp)
-                                pace.neededPerHour?.let {
-                                    Text(" · need ${it.roundToInt()} ${pace.current.short.lowercase()}/h", fontSize = 12.sp, color = Muted)
-                                }
+                            }
+                            pace.neededPerHour?.let {
+                                Text("Need ${it.roundToInt()} ${pace.current.short.lowercase()} items/h", fontSize = 12.sp, color = Muted)
                             }
                         } else {
                             Text("Enter items under Norm for live pace", fontSize = 11.sp, color = Muted)
@@ -1119,16 +1116,16 @@ private fun ShiftBar(
             when {
                 start == null -> IndustrialButton(
                     onClick = onShiftStart,
-                    modifier = Modifier.width(150.dp).height(50.dp),
+                    modifier = Modifier.width(128.dp).height(50.dp),
                     base = EtosBlue,
                     contentColor = Color.White,
                     depth = 4.dp,
-                ) { IndustrialLabel("Start shift", fontSize = 14.sp) }
+                ) { IndustrialLabel("Start shift", fontSize = 13.sp) }
                 end == null -> IndustrialButton(
                     onClick = { confirmEnd = true },
-                    modifier = Modifier.width(150.dp).height(50.dp),
+                    modifier = Modifier.width(128.dp).height(50.dp),
                     depth = 4.dp,
-                ) { IndustrialLabel("End shift", fontSize = 14.sp) }
+                ) { IndustrialLabel("End shift", fontSize = 13.sp) }
                 else -> Text("✓", fontSize = 26.sp, color = OkGreen, modifier = Modifier.padding(end = 12.dp))
             }
         }
