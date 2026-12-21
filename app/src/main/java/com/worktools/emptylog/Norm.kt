@@ -175,7 +175,7 @@ fun livePace(norm: Norm, items: Int, itemsAt: Long?, shiftStart: Long, now: Long
         pctSoFar = items / targetThen * 100.0,
         itemsLeft = left,
         remainingWorkMin = remaining,
-        neededPerHour = if (remaining >= 1.0) left / (remaining / 60.0) else null,
+        neededPerHour = if (remaining >= 1.0) (norm.shiftItems - items).coerceAtLeast(0.0) / (remaining / 60.0) else null,
         projectedItems = projected,
         projectedPct = projected / norm.shiftItems * 100.0,
         plannedEnd = plannedEnd,
