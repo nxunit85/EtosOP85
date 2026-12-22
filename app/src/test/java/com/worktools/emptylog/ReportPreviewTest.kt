@@ -102,6 +102,22 @@ class ReportPreviewTest {
     }
 
     @Test
+    fun weeklyReportPolishAndDutch() {
+        val (logs, stats) = sample(days = 5, perDay = 4)
+        for (l in listOf(Lang.PL, Lang.NL)) {
+            I18n.use(l)
+            try {
+                val r = buildReport(reportRange(ReportPeriod.WEEK, now), norm, logs, stats, now)
+                val c = SvgCanvas(out, "report_week_${l.code}")
+                drawReport(r, c)
+                c.finish()
+            } finally {
+                I18n.use(Lang.EN)
+            }
+        }
+    }
+
+    @Test
     fun emptyDayReport() {
         val r = buildReport(reportRange(ReportPeriod.DAY, now), norm, emptyList(), emptyMap(), now)
         val c = SvgCanvas(out, "report_empty")

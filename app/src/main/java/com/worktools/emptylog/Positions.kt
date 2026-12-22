@@ -6,11 +6,13 @@ import kotlin.math.ceil
  * The three jobs you swap between during a shift.
  * Case and unit picking have a norm (items per working hour); odd jobs have none.
  */
-enum class Position(val code: String, val label: String, val short: String) {
+enum class Position(val code: String, private val labelEn: String, private val shortEn: String) {
     CASE("CASE", "Case picking", "Case"),
     UNIT("UNIT", "Unit picking", "Unit"),
     ODD("ODD", "Odd job", "Odd job");
 
+    val label: String get() = t(labelEn)
+    val short: String get() = t(shortEn)
     val hasNorm: Boolean get() = this != ODD
 
     companion object {

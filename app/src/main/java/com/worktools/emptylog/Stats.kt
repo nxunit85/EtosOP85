@@ -134,7 +134,7 @@ fun computeStats(
         .sortedWith(compareByDescending<LocationStat> { it.count }.thenByDescending { it.totalMs })
         .take(5)
     val topAisles = located.groupBy { it.location.substringBefore("-") }
-        .map { (aisle, list) -> LocationStat("Aisle $aisle", list.size, list.sumOf { it.durationMs }) }
+        .map { (aisle, list) -> LocationStat(t("Aisle {0}", aisle), list.size, list.sumOf { it.durationMs }) }
         .sortedWith(compareByDescending<LocationStat> { it.count }.thenByDescending { it.totalMs })
         .take(3)
 
@@ -148,10 +148,10 @@ fun computeStats(
         running = running,
         runningPace = running?.let { livePace(norm, it, swaps[it.day].orEmpty(), now) },
         periods = listOf(
-            period("Today", dayKeyDaysAgo(now, 0)),
-            period("Last 7 days", dayKeyDaysAgo(now, 6)),
-            period("Last 30 days", dayKeyDaysAgo(now, 29)),
-            period("All time", null),
+            period(t("Today"), dayKeyDaysAgo(now, 0)),
+            period(t("Last 7 days"), dayKeyDaysAgo(now, 6)),
+            period(t("Last 30 days"), dayKeyDaysAgo(now, 29)),
+            period(t("All time"), null),
         ),
         totalItems = caseItems,
         totalUnitItems = unitItems,
@@ -218,24 +218,24 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Stats", onBack)
+        ScreenHeader(t("Stats"), onBack)
         Spacer(Modifier.height(8.dp))
 
         // Running shift: explain why today isn't in the numbers yet, and show the live pace instead.
         data.running?.let { r ->
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Shift running since ${formatClock(r.shiftStart!!)}", fontWeight = FontWeight.Bold)
+                    Text(t("Shift running since {0}", formatClock(r.shiftStart!!)), fontWeight = FontWeight.Bold)
                     Text(
-                        "${dayLabel(r.day)} isn't counted in the ratings and averages below until you press END SHIFT.",
+                        t("{0} isn't counted in the ratings and averages below until you press END SHIFT.", dayLabel(r.day)),
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
                     data.runningPace?.let { p ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                            Text("Pace so far ", color = Muted, fontSize = 14.sp)
+                            Text(t("Pace so far "), color = Muted, fontSize = 14.sp)
                             RatingText(formatPct(p.pctSoFar), p.pctSoFar, fontSize = 16.sp)
-                            p.neededPerHour?.let { Text(" · need ${it.roundToInt()}/h", color = Muted, fontSize = 14.sp) }
+                            p.neededPerHour?.let { Text(t(" · need {0}/h", it.roundToInt()), color = Muted, fontSize = 14.sp) }
                         }
                     }
                 }
@@ -246,12 +246,12 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         // Ratings per period
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                SectionTitle("Norm rating")
+                SectionTitle(t("Norm rating"))
                 Row(Modifier.fillMaxWidth()) {
-                    Text("Period", Modifier.weight(1.3f), fontSize = 12.sp, color = Muted)
-                    Text("Days", Modifier.weight(0.5f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
-                    Text("Norm", Modifier.weight(1f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
-                    Text("Excl. waits", Modifier.weight(1.1f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
+                    Text(t("Period"), Modifier.weight(1.3f), fontSize = 12.sp, color = Muted)
+                    Text(t("Days"), Modifier.weight(0.5f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
+                    Text(t("Norm"), Modifier.weight(1f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
+                    Text(t("Excl. waits"), Modifier.weight(1.1f), fontSize = 12.sp, color = Muted, textAlign = TextAlign.End)
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0x22000000))
                 data.periods.forEach { p ->
@@ -269,8 +269,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
                     }
                 }
                 Text(
-                    "Averages are weighted by working time: total items ÷ total norm items. " +
-                        "\"Excl. waits\" takes the logged PR waiting time out of your working time.",
+                    t("Averages are weighted by working time: total items ÷ total norm items. \"Excl. waits\" takes the logged PR waiting time out of your working time."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                     modifier = Modifier.padding(top = 6.dp),
@@ -282,22 +281,22 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         // Production
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                SectionTitle("Production")
-                StatRow("Days with items entered", data.daysWithItems.toString())
-                StatRow("Case items", data.totalItems.toString())
-                StatRow("Unit items", data.totalUnitItems.toString())
-                data.periods.forEach { p ->
-                    if (p.label != "Today" && p.avgItemsPerDay != null) {
-                        StatRow("Avg items/day (case+unit) · ${p.label.lowercase()}", p.avgItemsPerDay.roundToInt().toString())
+                SectionTitle(t("Production"))
+                StatRow(t("Days with items entered"), data.daysWithItems.toString())
+                StatRow(t("Case items"), data.totalItems.toString())
+                StatRow(t("Unit items"), data.totalUnitItems.toString())
+                data.periods.drop(1).forEach { p ->   // all periods except today
+                    if (p.avgItemsPerDay != null) {
+                        StatRow(t("Avg items/day (case+unit) · {0}", p.label.lowercase()), p.avgItemsPerDay.roundToInt().toString())
                     }
                 }
-                StatRow("Total working time", formatHm(data.totalWorkMin))
-                StatRow("  Case picking", formatHm(data.caseWorkMin) + (data.casePct?.let { " · " + formatPct(it) } ?: ""))
-                StatRow("  Unit picking", formatHm(data.unitWorkMin) + (data.unitPct?.let { " · " + formatPct(it) } ?: ""))
-                StatRow("  Odd job (no norm)", formatHm(data.oddWorkMin))
+                StatRow(t("Total working time"), formatHm(data.totalWorkMin))
+                StatRow(t("  Case picking"), formatHm(data.caseWorkMin) + (data.casePct?.let { " · " + formatPct(it) } ?: ""))
+                StatRow(t("  Unit picking"), formatHm(data.unitWorkMin) + (data.unitPct?.let { " · " + formatPct(it) } ?: ""))
+                StatRow(t("  Odd job (no norm)"), formatHm(data.oddWorkMin))
                 StatRow(
-                    "Overtime",
-                    if (data.totalOvertimeMin > 0) "${formatHm(data.totalOvertimeMin)} on ${data.overtimeDays} day(s)" else "none",
+                    t("Overtime"),
+                    if (data.totalOvertimeMin > 0) t("{0} on {1} day(s)", formatHm(data.totalOvertimeMin), data.overtimeDays) else "none",
                 )
             }
         }
@@ -306,14 +305,14 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         // Records
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                SectionTitle("Records")
+                SectionTitle(t("Records"))
                 if (data.best == null) {
-                    Text("Enter your items in Norm to see records.", color = Muted, fontSize = 14.sp)
+                    Text(t("Enter your items in Norm to see records."), color = Muted, fontSize = 14.sp)
                 } else {
-                    RecordRow("Best day", data.best.day, data.best.pct)
-                    data.worst?.let { RecordRow("Lowest day", it.day, it.pct) }
+                    RecordRow(t("Best day"), data.best.day, data.best.pct)
+                    data.worst?.let { RecordRow(t("Lowest day"), it.day, it.pct) }
                     data.bestAdjusted?.let { b ->
-                        b.adjustedPct?.let { RecordRow("Best excl. waits", b.day, it) }
+                        b.adjustedPct?.let { RecordRow(t("Best excl. waits"), b.day, it) }
                     }
                 }
             }
@@ -323,17 +322,17 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         // Empty locations
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                SectionTitle("Empty locations")
-                StatRow("Empty locations logged", data.emptyCount.toString())
-                StatRow("Total time lost", formatDuration(data.lostMs), if (data.lostMs > 0) RackOrange else Ink)
-                StatRow("≈ Items lost at norm pace", data.lostItems.roundToInt().toString())
-                data.avgWaitMs?.let { StatRow("Average wait per PR", formatDuration(it)) }
+                SectionTitle(t("Empty locations"))
+                StatRow(t("Empty locations logged"), data.emptyCount.toString())
+                StatRow(t("Total time lost"), formatDuration(data.lostMs), if (data.lostMs > 0) RackOrange else Ink)
+                StatRow(t("≈ Items lost at norm pace"), data.lostItems.roundToInt().toString())
+                data.avgWaitMs?.let { StatRow(t("Average wait per PR"), formatDuration(it)) }
                 if (data.daysWithWaits > 0) {
-                    StatRow("Average lost per day", formatDuration(data.lostMs / data.daysWithWaits))
+                    StatRow(t("Average lost per day"), formatDuration(data.lostMs / data.daysWithWaits))
                 }
                 data.longest?.let {
-                    val where = if (isValidLocation(it.location)) it.location else "no location"
-                    StatRow("Longest wait", "${formatDuration(it.durationMs)} · $where")
+                    val where = if (isValidLocation(it.location)) it.location else t("no location")
+                    StatRow(t("Longest wait"), "${formatDuration(it.durationMs)} · $where")
                 }
             }
         }
@@ -343,7 +342,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
         if (data.topLocations.isNotEmpty()) {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    SectionTitle("Most often empty")
+                    SectionTitle(t("Most often empty"))
                     data.topLocations.forEach {
                         StatRow(it.location, "${it.count}× · ${formatDuration(it.totalMs)}", EtosBlue)
                     }

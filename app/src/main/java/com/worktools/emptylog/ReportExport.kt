@@ -100,12 +100,10 @@ fun exportReport(ctx: Context, report: Report) {
         val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "*/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            putExtra(Intent.EXTRA_SUBJECT, "Empty Log · ${report.range.title} · ${report.range.subtitle}")
+            putExtra(Intent.EXTRA_SUBJECT, t("Empty Log · {0} · {1}", report.range.title, report.range.subtitle))
             putExtra(
                 Intent.EXTRA_TEXT,
-                "${report.range.title} (${report.range.subtitle}): ${report.logs.size} empty locations, " +
-                    "${formatDuration(report.lostMs)} lost waiting for PR. " +
-                    "Norm ${report.pct?.let { formatPct(it) } ?: "—"}, excl. PR waits ${report.adjustedPct?.let { formatPct(it) } ?: "—"}.",
+                t("{0} ({1}): {2} empty locations, {3} lost waiting for PR. Norm {4}, excl. PR waits {5}.", report.range.title, report.range.subtitle, report.logs.size, formatDuration(report.lostMs), report.pct?.let { formatPct(it) } ?: "—", report.adjustedPct?.let { formatPct(it) } ?: "—"),
             )
             clipData = ClipData.newRawUri("report", uris[0]).apply {
                 addItem(ClipData.Item(uris[1]))
@@ -113,8 +111,8 @@ fun exportReport(ctx: Context, report: Report) {
             }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        ctx.startActivity(Intent.createChooser(send, "Share ${report.range.title.lowercase()}"))
+        ctx.startActivity(Intent.createChooser(send, t("Share {0}", report.range.title.lowercase())))
     } catch (e: Exception) {
-        Toast.makeText(ctx, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, t("Export failed: {0}", e.message), Toast.LENGTH_LONG).show()
     }
 }

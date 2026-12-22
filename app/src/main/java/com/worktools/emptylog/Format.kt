@@ -61,7 +61,7 @@ fun dayKey(ms: Long): String =
 fun dayLabel(key: String): String {
     return try {
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(key)
-        if (date == null) key else SimpleDateFormat("EEE dd.MM.yyyy", Locale.getDefault()).format(date)
+        if (date == null) key else SimpleDateFormat("EEE dd.MM.yyyy", I18n.lang.locale).format(date)
     } catch (e: Exception) {
         key
     }

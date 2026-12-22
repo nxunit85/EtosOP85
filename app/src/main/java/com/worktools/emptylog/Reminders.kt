@@ -40,16 +40,16 @@ object Reminders {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         // The honk is played separately (at alarm volume), so the PR channel itself is silent but vibrates.
         nm.createNotificationChannel(
-            NotificationChannel(CH_PR, "PR timer honk", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Every 10 minutes while a PR timer is running"
+            NotificationChannel(CH_PR, t("PR timer honk"), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = t("Every 10 minutes while a PR timer is running")
                 setSound(null, null)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 400, 150, 600)
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(CH_SHIFT, "Shift reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Reminds you to press END SHIFT"
+            NotificationChannel(CH_SHIFT, t("Shift reminders"), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = t("Reminds you to press END SHIFT")
             },
         )
     }
@@ -76,11 +76,11 @@ object Reminders {
 
     fun notifyPr(ctx: Context, entry: LogEntry) {
         val mins = (System.currentTimeMillis() - entry.startedAt) / 60000L
-        val where = if (isValidLocation(entry.location)) entry.location else "location not entered yet"
+        val where = if (isValidLocation(entry.location)) entry.location else t("location not entered yet")
         val n = NotificationCompat.Builder(ctx, CH_PR)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("PR still not here · $mins min")
-            .setContentText("$where · tap to open Empty Log")
+            .setContentTitle(t("PR still not here · {0} min", mins))
+            .setContentText(t("{0} · tap to open Empty Log", where))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVibrate(longArrayOf(0, 400, 150, 600))
@@ -136,8 +136,8 @@ object Reminders {
     fun notifyShift(ctx: Context, shiftStart: Long) {
         val n = NotificationCompat.Builder(ctx, CH_SHIFT)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Shift still running")
-            .setContentText("Started at ${formatClock(shiftStart)}. Forgot to press END SHIFT?")
+            .setContentTitle(t("Shift still running"))
+            .setContentText(t("Started at {0}. Forgot to press END SHIFT?", formatClock(shiftStart)))
             .setContentIntent(openAppIntent(ctx))
             .setAutoCancel(true)
             .build()
@@ -198,6 +198,7 @@ object Reminders {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
+        I18n.init(ctx)
         val start = intent.getLongExtra(Reminders.EXTRA_START, -1L)
         when (intent.action) {
             Reminders.ACTION_PR -> {
@@ -227,7 +228,10 @@ class ReminderReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> Reminders.restore(context.applicationContext)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                I18n.init(context.applicationContext)
+                Reminders.restore(context.applicationContext)
+            }
         }
     }
 }

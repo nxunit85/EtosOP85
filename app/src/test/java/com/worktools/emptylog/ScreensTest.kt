@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 
@@ -160,6 +161,37 @@ class ScreensTest {
         paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = 3600))
         frame { ls -> ContactsScreen(ls, {}) }
     }
+
+    @After
+    fun backToEnglish() = I18n.use(Lang.EN)
+
+    // ---- Polish and Dutch: same screens, to catch texts that don't fit.
+    private fun tall(h: Int) = paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = h))
+    private fun mainIdleTall(l: Lang) { I18n.use(l); main_idle_tall() }
+    private fun mainRunning(l: Lang) { I18n.use(l); main_running() }
+    private fun normLive(l: Lang) { I18n.use(l); norm_live() }
+    private fun statsIn(l: Lang) { I18n.use(l); stats() }
+    private fun qrIn(l: Lang) { I18n.use(l); qr() }
+    private fun contactsIn(l: Lang) { I18n.use(l); contacts() }
+    private fun hotspotsIn(l: Lang) { I18n.use(l); hotspots() }
+    private fun daysIn(l: Lang) { I18n.use(l); days() }
+
+    @Test fun pl_main_idle() = mainIdleTall(Lang.PL)
+    @Test fun nl_main_idle() = mainIdleTall(Lang.NL)
+    @Test fun pl_main_running() = mainRunning(Lang.PL)
+    @Test fun nl_main_running() = mainRunning(Lang.NL)
+    @Test fun pl_norm_live() = normLive(Lang.PL)
+    @Test fun nl_norm_live() = normLive(Lang.NL)
+    @Test fun pl_stats() = statsIn(Lang.PL)
+    @Test fun nl_stats() = statsIn(Lang.NL)
+    @Test fun pl_qr() = qrIn(Lang.PL)
+    @Test fun nl_qr() = qrIn(Lang.NL)
+    @Test fun pl_contacts() = contactsIn(Lang.PL)
+    @Test fun nl_contacts() = contactsIn(Lang.NL)
+    @Test fun pl_hotspots() = hotspotsIn(Lang.PL)
+    @Test fun nl_hotspots() = hotspotsIn(Lang.NL)
+    @Test fun pl_days() = daysIn(Lang.PL)
+    @Test fun nl_days() = daysIn(Lang.NL)
 
     @Suppress("unused")
     private val keep = Color.Unspecified

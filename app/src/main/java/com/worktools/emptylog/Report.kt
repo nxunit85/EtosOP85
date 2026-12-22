@@ -7,14 +7,18 @@ import java.util.Locale
 
 // ================================================================ Periods
 
-enum class ReportPeriod(val label: String) { DAY("Today"), WEEK("This week"), MONTH("This month"), ALL("All time") }
+enum class ReportPeriod(private val labelEn: String) {
+    DAY("Today"), WEEK("This week"), MONTH("This month"), ALL("All time");
+
+    val label: String get() = t(labelEn)
+}
 
 /** Inclusive range of day keys (yyyy-MM-dd); null = open ended. */
 data class ReportRange(val fromKey: String?, val toKey: String?, val title: String, val subtitle: String, val fileTag: String)
 
 private fun keyOf(c: Calendar) = dayKey(c.timeInMillis)
 private fun Double.roundToIntSafe(): Int = Math.round(this).toInt()
-private fun fmt(pattern: String, ms: Long) = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
+private fun fmt(pattern: String, ms: Long) = SimpleDateFormat(pattern, I18n.lang.locale).format(Date(ms))
 
 fun reportRange(period: ReportPeriod, now: Long, day: String? = null): ReportRange {
     val c = Calendar.getInstance()
@@ -22,7 +26,7 @@ fun reportRange(period: ReportPeriod, now: Long, day: String? = null): ReportRan
     return when (period) {
         ReportPeriod.DAY -> {
             val key = day ?: dayKey(now)
-            ReportRange(key, key, "Daily report", dayLabel(key), "day-$key")
+            ReportRange(key, key, t("Daily report"), dayLabel(key), "day-$key")
         }
         ReportPeriod.WEEK -> {
             c.firstDayOfWeek = Calendar.MONDAY
@@ -35,7 +39,7 @@ fun reportRange(period: ReportPeriod, now: Long, day: String? = null): ReportRan
             c.add(Calendar.DAY_OF_YEAR, 6)
             val to = keyOf(c)
             ReportRange(
-                from, to, "Weekly report",
+                from, to, t("Weekly report"),
                 "Week $week · ${fmt("dd.MM.yyyy", fromMs)} – ${fmt("dd.MM.yyyy", c.timeInMillis)}",
                 "week-${fmt("yyyy", fromMs)}-${"%02d".format(week)}",
             )
@@ -45,9 +49,9 @@ fun reportRange(period: ReportPeriod, now: Long, day: String? = null): ReportRan
             val from = keyOf(c)
             val label = fmt("MMMM yyyy", c.timeInMillis)
             c.set(Calendar.DAY_OF_MONTH, c.getActualMaximum(Calendar.DAY_OF_MONTH))
-            ReportRange(from, keyOf(c), "Monthly report", label, "month-${from.substring(0, 7)}")
+            ReportRange(from, keyOf(c), t("Monthly report"), label, "month-${from.substring(0, 7)}")
         }
-        ReportPeriod.ALL -> ReportRange(null, null, "Full report", "All logged data", "all")
+        ReportPeriod.ALL -> ReportRange(null, null, t("Full report"), t("All logged data"), "all")
     }
 }
 
@@ -175,7 +179,7 @@ fun buildReport(
         longest = logs.maxByOrNull { it.durationMs },
         lostItems = norm.perHour * (lost / 60000.0) / 60.0,
         topLocations = top(located.groupBy { it.location }, 5),
-        topAisles = top(located.groupBy { "Aisle " + it.location.substringBefore("-") }, 3),
+        topAisles = top(located.groupBy { t("Aisle ") + it.location.substringBefore("-") }, 3),
     )
 }
 
@@ -190,7 +194,7 @@ private fun csv(rows: List<List<String>>): String =
 private fun minutes(ms: Long) = String.format(Locale.getDefault(), "%.1f", ms / 60000.0)
 
 fun waitsCsv(report: Report): String = csv(
-    listOf(listOf("Date", "Start", "End", "Location", "Wait (min)", "Wait", "Comment")) +
+    listOf(listOf(t("Date"), t("Start"), t("End"), t("Location"), t("Wait (min)"), t("Wait"), t("Comment"))) +
         report.logs.map { e ->
             listOf(
                 fmt("dd.MM.yyyy", e.startedAt),
@@ -207,9 +211,9 @@ fun waitsCsv(report: Report): String = csv(
 fun daysCsv(report: Report): String = csv(
     listOf(
         listOf(
-            "Date", "Shift start", "Shift end", "Working time",
-            "Case time", "Case items", "Case %", "Unit time", "Unit items", "Unit %", "Odd job time",
-            "Norm %", "Norm excl. PR waits %", "Empty locations", "Time lost (min)",
+            t("Date"), t("Shift start"), t("Shift end"), t("Working time"),
+            t("Case time"), t("Case items"), t("Case %"), t("Unit time"), t("Unit items"), t("Unit %"), t("Odd job time"),
+            t("Norm %"), t("Norm excl. PR waits %"), t("Empty locations"), t("Time lost (min)"),
         ),
     ) + report.days.map { d ->
         listOf(
@@ -277,8 +281,8 @@ fun drawReport(r: Report, c: ReportCanvas) {
 
     fun footer() {
         c.line(m, c.height - 30f, c.width - m, c.height - 30f)
-        c.text(m, c.height - 18f, "Empty Log · ${r.range.title} · ${r.range.subtitle} · $SIGNATURE", 7.5f, color = ReportCanvas.MUTED)
-        c.text(c.width - m, c.height - 18f, "Page $page", 7.5f, color = ReportCanvas.MUTED, right = true)
+        c.text(m, c.height - 18f, t("Empty Log · {0} · {1} · {2}", r.range.title, r.range.subtitle, SIGNATURE), 7.5f, color = ReportCanvas.MUTED)
+        c.text(c.width - m, c.height - 18f, t("Page {0}", page), 7.5f, color = ReportCanvas.MUTED, right = true)
     }
 
     fun nextPage(): Float {
@@ -294,7 +298,7 @@ fun drawReport(r: Report, c: ReportCanvas) {
         val x = i * 16f
         c.rect(x, 86f, 8f, 5f, ReportCanvas.YELLOW)
     }
-    c.text(m, 36f, "EMPTY LOCATION REPORT", 20f, bold = true, color = ReportCanvas.YELLOW)
+    c.text(m, 36f, t("EMPTY LOCATION REPORT"), 20f, bold = true, color = ReportCanvas.YELLOW)
     c.text(m, 58f, "${r.range.title} · ${r.range.subtitle}", 11f, color = ReportCanvas.WHITE)
     c.text(m, 75f, "Generated ${fmt("dd.MM.yyyy HH:mm", r.generatedAt)}", 8f, color = 0xFFBBBBBB.toInt())
     c.text(c.width - m, 75f, SIGNATURE, 9f, bold = true, color = ReportCanvas.YELLOW, right = true)
@@ -308,23 +312,23 @@ fun drawReport(r: Report, c: ReportCanvas) {
         y += 18f
     }
 
-    section("Summary")
+    section(t("Summary"))
     val col2 = m + (c.width - 2 * m) / 2f
     val summaryLeft = listOf(
-        "Norm rating" to pctText(r.pct),
-        "Rating excl. PR waits" to pctText(r.adjustedPct),
-        "Days with items" to r.daysWithItems.toString(),
-        "Case items · rating" to (r.items.toString() + (r.casePct?.let { " · " + formatPct(it) } ?: "")),
-        "Unit items · rating" to (r.unitItems.toString() + (r.unitPct?.let { " · " + formatPct(it) } ?: "")),
-        "Working time" to formatHm(r.workMin),
+        t("Norm rating") to pctText(r.pct),
+        t("Rating excl. PR waits") to pctText(r.adjustedPct),
+        t("Days with items") to r.daysWithItems.toString(),
+        t("Case items · rating") to (r.items.toString() + (r.casePct?.let { " · " + formatPct(it) } ?: "")),
+        t("Unit items · rating") to (r.unitItems.toString() + (r.unitPct?.let { " · " + formatPct(it) } ?: "")),
+        t("Working time") to formatHm(r.workMin),
     )
     val summaryRight = listOf(
-        "Empty locations" to r.logs.size.toString(),
-        "Time lost waiting for PR" to formatDuration(r.lostMs),
-        "≈ items lost at norm pace" to Math.round(r.lostItems).toString(),
-        "Average wait" to (r.avgWaitMs?.let { formatDuration(it) } ?: "—"),
-        "Longest wait" to (r.longest?.let { formatDuration(it.durationMs) + " · " + it.location.ifBlank { "?" } } ?: "—"),
-        "Case / unit / odd job" to "${formatHm(r.caseMin)} / ${formatHm(r.unitMin)} / ${formatHm(r.oddMin)}",
+        t("Empty locations") to r.logs.size.toString(),
+        t("Time lost waiting for PR") to formatDuration(r.lostMs),
+        t("≈ items lost at norm pace") to Math.round(r.lostItems).toString(),
+        t("Average wait") to (r.avgWaitMs?.let { formatDuration(it) } ?: "—"),
+        t("Longest wait") to (r.longest?.let { formatDuration(it.durationMs) + " · " + it.location.ifBlank { "?" } } ?: "—"),
+        t("Case / unit / odd job") to "${formatHm(r.caseMin)} / ${formatHm(r.unitMin)} / ${formatHm(r.oddMin)}",
     )
     for (i in summaryLeft.indices) {
         val (l1, v1) = summaryLeft[i]
@@ -338,13 +342,12 @@ fun drawReport(r: Report, c: ReportCanvas) {
     }
     c.text(
         m, y + 2f,
-        "Norm: case ${formatOne(r.norm.perHour)}/h, unit ${formatOne(r.norm.unitPerHour)}/h, odd job no norm (not in the rating). " +
-            "\"Excl. PR waits\" takes the logged waiting time out of the working time.",
+        t("Norm: case {0}/h, unit {1}/h, odd job no norm (not in the rating). \"Excl. PR waits\" takes the logged waiting time out of the working time.", formatOne(r.norm.perHour), formatOne(r.norm.unitPerHour)),
         7.5f, color = ReportCanvas.MUTED,
     )
     y += 22f
     r.days.firstOrNull { it.inProgress }?.let { d ->
-        c.text(m, y - 8f, "${dayLabel(d.key)}: shift still running, not counted in the ratings yet.", 7.5f, color = ReportCanvas.ORANGE)
+        c.text(m, y - 8f, t("{0}: shift still running, not counted in the ratings yet.", dayLabel(d.key)), 7.5f, color = ReportCanvas.ORANGE)
         y += 8f
     }
 
@@ -385,18 +388,18 @@ fun drawReport(r: Report, c: ReportCanvas) {
 
     // ---- per day
     if (r.days.isNotEmpty()) {
-        section("Per day")
+        section(t("Per day"))
         val w = c.width - 2 * m
         val cols = listOf(
-            Col("Date", m + 4f, 0.15f * w),
-            Col("Shift", m + 0.15f * w, 0.14f * w),
-            Col("Case", m + 0.29f * w, 0.12f * w, true),
-            Col("Unit", m + 0.41f * w, 0.11f * w, true),
-            Col("Odd", m + 0.52f * w, 0.07f * w, true),
-            Col("Norm", m + 0.59f * w, 0.09f * w, true),
-            Col("Excl. waits", m + 0.68f * w, 0.11f * w, true),
-            Col("Empty", m + 0.79f * w, 0.07f * w, true),
-            Col("Lost", m + 0.86f * w, 0.13f * w, true),
+            Col(t("Date"), m + 4f, 0.15f * w),
+            Col(t("Shift"), m + 0.15f * w, 0.14f * w),
+            Col(t("Case"), m + 0.29f * w, 0.12f * w, true),
+            Col(t("Unit"), m + 0.41f * w, 0.11f * w, true),
+            Col(t("Odd"), m + 0.52f * w, 0.07f * w, true),
+            Col(t("Norm"), m + 0.59f * w, 0.09f * w, true),
+            Col(t("Excl. waits"), m + 0.68f * w, 0.11f * w, true),
+            Col(t("Empty"), m + 0.79f * w, 0.07f * w, true),
+            Col(t("Lost"), m + 0.86f * w, 0.13f * w, true),
         )
         fun posCell(items: Int, min: Double?): String =
             if (min == null || (items == 0 && min < 0.5)) "—" else "$items · ${formatHm(Math.round(min).toInt())}"
@@ -416,19 +419,19 @@ fun drawReport(r: Report, c: ReportCanvas) {
     }
 
     // ---- every wait
-    section("Empty locations (PR waits)")
+    section(t("Empty locations (PR waits)"))
     if (r.logs.isEmpty()) {
-        c.text(m, y, "No empty locations logged in this period.", 9f, color = ReportCanvas.MUTED)
+        c.text(m, y, t("No empty locations logged in this period."), 9f, color = ReportCanvas.MUTED)
         y += 20f
     } else {
         val w = c.width - 2 * m
         val cols = listOf(
-            Col("Date", m + 4f, 0.13f * w),
-            Col("Start", m + 0.13f * w, 0.1f * w),
-            Col("End", m + 0.23f * w, 0.1f * w),
-            Col("Location", m + 0.33f * w, 0.15f * w),
-            Col("Wait", m + 0.48f * w, 0.1f * w, true),
-            Col("Comment", m + 0.61f * w, 0.39f * w - 4f),
+            Col(t("Date"), m + 4f, 0.13f * w),
+            Col(t("Start"), m + 0.13f * w, 0.1f * w),
+            Col(t("End"), m + 0.23f * w, 0.1f * w),
+            Col(t("Location"), m + 0.33f * w, 0.15f * w),
+            Col(t("Wait"), m + 0.48f * w, 0.1f * w, true),
+            Col(t("Comment"), m + 0.61f * w, 0.39f * w - 4f),
         )
         table(cols, r.logs.map { e ->
             listOf(
@@ -444,15 +447,16 @@ fun drawReport(r: Report, c: ReportCanvas) {
 
     // ---- hotspots
     if (r.topLocations.isNotEmpty()) {
-        section("Most often empty")
+        section(t("Most often empty"))
         val w = c.width - 2 * m
         val maxCount = (r.topLocations + r.topAisles).maxOf { it.count }.coerceAtLeast(1)
+        val aisleNames = r.topAisles.map { it.location }.toSet()
         (r.topLocations + r.topAisles).forEach { ls ->
             if (y + 16f > bottom) y = nextPage()
             c.text(m + 4f, y, ls.location, 9f, bold = true)
             val barX = m + 0.22f * w
             val barW = 0.5f * w * ls.count / maxCount
-            c.rect(barX, y - 8f, barW.coerceAtLeast(2f), 9f, if (ls.location.startsWith("Aisle")) ReportCanvas.ORANGE else ReportCanvas.BLUE)
+            c.rect(barX, y - 8f, barW.coerceAtLeast(2f), 9f, if (ls.location in aisleNames) ReportCanvas.ORANGE else ReportCanvas.BLUE)
             c.text(c.width - m, y, "${ls.count}× · ${formatDuration(ls.totalMs)}", 9f, right = true)
             y += 15f
         }

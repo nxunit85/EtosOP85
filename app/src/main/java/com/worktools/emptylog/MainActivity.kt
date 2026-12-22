@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        I18n.init(applicationContext)
         // Reminders (PR honk, shift end) need a notification channel and the alarms re-created.
         Reminders.createChannels(applicationContext)
         Reminders.restore(applicationContext)
@@ -385,7 +386,7 @@ private fun JokeOverlay(onDismiss: () -> Unit) {
     ) {
         Image(
             painter = painterResource(R.drawable.shake_joke),
-            contentDescription = "Still chatting?",
+            contentDescription = t("Still chatting?"),
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
         )
@@ -433,7 +434,7 @@ internal fun MainScreen(
             Spacer(Modifier.height(logoSpace.dp))
             RunningPanel(open, onLocationChange, onStop, onDiscard)
             Spacer(Modifier.height(12.dp))
-            TotalCard(title = "Today", entries = today, extra = todayNorm, onClick = onOpenDays)
+            TotalCard(title = t("Today"), entries = today, extra = todayNorm, onClick = onOpenDays)
             Spacer(Modifier.height(16.dp))
         }
         return
@@ -446,7 +447,9 @@ internal fun MainScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        Spacer(Modifier.height(logoSpace.dp))
+        Box(Modifier.fillMaxWidth().height(logoSpace.dp)) {
+            LanguageFlags(Modifier.align(Alignment.TopEnd).padding(top = 12.dp))
+        }
         ShiftBar(shift, shiftSwaps, norm, onShiftStart, onShiftEnd, onSwap, onOpenNorm)
         Spacer(Modifier.height(10.dp))
         IndustrialButton(
@@ -459,33 +462,33 @@ internal fun MainScreen(
             depth = 7.dp,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IndustrialLabel("Start", fontSize = 40.sp)
-                Text("Empty location - PR requested", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
+                IndustrialLabel(t("Start"), fontSize = 40.sp)
+                Text(t("Empty location - PR requested"), fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
             }
         }
         Spacer(Modifier.height(12.dp))
-        TotalCard(title = "Today", entries = today, extra = todayNorm, onClick = onOpenDays)
+        TotalCard(title = t("Today"), entries = today, extra = todayNorm, onClick = onOpenDays)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelButton("Days", onOpenDays, Modifier.weight(1f))
-            PanelButton("Norm", onOpenNorm, Modifier.weight(1f))
+            PanelButton(t("Days"), onOpenDays, Modifier.weight(1f))
+            PanelButton(t("Norm"), onOpenNorm, Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelButton("Stats", onOpenStats, Modifier.weight(1f))
-            PanelButton("Hotspots", onOpenHotspots, Modifier.weight(1f))
+            PanelButton(t("Stats"), onOpenStats, Modifier.weight(1f))
+            PanelButton(t("Hotspots"), onOpenHotspots, Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelButton("Export", onExport, Modifier.weight(1f))
-            PanelButton("QR code", onOpenQr, Modifier.weight(1f))
+            PanelButton(t("Export"), onExport, Modifier.weight(1f))
+            PanelButton(t("QR code"), onOpenQr, Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
-        PanelButton("Contacts", onOpenContacts, Modifier.fillMaxWidth())
+        PanelButton(t("Contacts"), onOpenContacts, Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         PanelCard(Modifier.fillMaxWidth()) {
             if (today.isEmpty()) {
-                Text("No empty locations logged yet", color = Muted, modifier = Modifier.padding(16.dp))
+                Text(t("No empty locations logged yet"), color = Muted, modifier = Modifier.padding(16.dp))
             } else {
                 today.forEach { e ->
                     LogRow(e, onEdit)
@@ -519,7 +522,7 @@ private fun RunningPanel(
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                "LOCATION EMPTY FOR",
+                t("LOCATION EMPTY FOR"),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
@@ -553,12 +556,12 @@ private fun RunningPanel(
                 depth = 7.dp,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IndustrialLabel("Stop", fontSize = 36.sp)
-                    Text("Ready to pick", fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
+                    IndustrialLabel(t("Stop"), fontSize = 36.sp)
+                    Text(t("Ready to pick"), fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
                 }
             }
             TextButton(onClick = { confirmDiscard = true }) {
-                Text("Discard (started by mistake)", color = Muted)
+                Text(t("Discard (started by mistake)"), color = Muted)
             }
         }
     }
@@ -566,28 +569,28 @@ private fun RunningPanel(
     if (confirmStop) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Location incomplete") },
-            text = { Text("Stop anyway? You can fix the location later by tapping the log.") },
+            title = { Text(t("Location incomplete")) },
+            text = { Text(t("Stop anyway? You can fix the location later by tapping the log.")) },
             confirmButton = {
-                TextButton(onClick = { confirmStop = false; onStop() }) { Text("Stop anyway") }
+                TextButton(onClick = { confirmStop = false; onStop() }) { Text(t("Stop anyway")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmStop = false }) { Text("Back") }
+                TextButton(onClick = { confirmStop = false }) { Text(t("Back")) }
             },
         )
     }
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
-            title = { Text("Discard this timer?") },
-            text = { Text("It will not be counted in the daily total.") },
+            title = { Text(t("Discard this timer?")) },
+            text = { Text(t("It will not be counted in the daily total.")) },
             confirmButton = {
                 TextButton(onClick = { confirmDiscard = false; onDiscard() }) {
-                    Text("Discard", color = StopRed)
+                    Text(t("Discard"), color = StopRed)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) { Text("Keep") }
+                TextButton(onClick = { confirmDiscard = false }) { Text(t("Keep")) }
             },
         )
     }
@@ -603,7 +606,7 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
         if (found != null && isValidLocation(found)) {
             onChange(parseLocation(found))
         } else {
-            Toast.makeText(scanContext, "Not a location: $raw", Toast.LENGTH_LONG).show()
+            Toast.makeText(scanContext, t("Not a location: {0}", raw), Toast.LENGTH_LONG).show()
         }
     }
     val focus = remember { FocusRequester() }
@@ -625,7 +628,7 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
                 onClick = {
                     scanner?.launch(
                         ScanOptions()
-                            .setPrompt("Scan the location label")
+                            .setPrompt(t("Scan the location label"))
                             .setBeepEnabled(true)
                             .setOrientationLocked(false),
                     )
@@ -636,14 +639,14 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("📷", fontSize = 16.sp)
-                    IndustrialLabel("Scan", fontSize = 11.sp)
+                    IndustrialLabel(t("Scan"), fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.width(8.dp))
             OutlinedTextField(
                 value = parts.aisle,
                 onValueChange = { v -> onChange(parts.copy(aisle = v.filter { it.isDigit() }.take(2))) },
-                label = { Text("Aisle") },
+                label = { Text(t("Aisle")) },
                 singleLine = true,
                 textStyle = big,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
@@ -653,7 +656,7 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
             OutlinedTextField(
                 value = parts.position,
                 onValueChange = { v -> onChange(parts.copy(position = v.filter { it.isDigit() }.take(4))) },
-                label = { Text("Position") },
+                label = { Text(t("Position")) },
                 singleLine = true,
                 textStyle = big,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
@@ -682,13 +685,13 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Number after the letter", color = Ink, style = MaterialTheme.typography.bodyMedium)
-                Text("Only if the location has one, e.g. P4", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text(t("Number after the letter"), color = Ink, style = MaterialTheme.typography.bodyMedium)
+                Text(t("Only if the location has one, e.g. P4"), color = Muted, style = MaterialTheme.typography.bodySmall)
             }
             OutlinedTextField(
                 value = parts.number,
                 onValueChange = { v -> onChange(parts.copy(number = v.filter { it.isDigit() }.take(2))) },
-                label = { Text("Nr.") },
+                label = { Text(t("Nr.")) },
                 singleLine = true,
                 textStyle = big,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
@@ -698,7 +701,7 @@ internal fun LocationInput(parts: LocationParts, autoFocus: Boolean, onChange: (
         Spacer(Modifier.height(6.dp))
         val loc = parts.asString()
         Text(
-            if (isValidLocation(loc)) "Location: $loc" else "Enter aisle, position and slot (+ number if any)",
+            if (isValidLocation(loc)) t("Location: {0}", loc) else t("Enter aisle, position and slot (+ number if any)"),
             style = MaterialTheme.typography.bodyMedium,
             color = if (isValidLocation(loc)) OkGreen else Muted,
         )
@@ -736,7 +739,7 @@ private fun TotalCard(
             Column {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    if (entries.size == 1) "1 empty location" else "${entries.size} empty locations",
+                    if (entries.size == 1) t("1 empty location") else t("{0} empty locations", entries.size),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Muted,
                 )
@@ -745,7 +748,7 @@ private fun TotalCard(
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("Time lost", style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text(t("Time lost"), style = MaterialTheme.typography.bodySmall, color = Muted)
                 Text(
                     formatDuration(total),
                     fontSize = 28.sp,
@@ -762,7 +765,7 @@ private fun TotalCard(
 private fun LogList(entries: List<LogEntry>, onEdit: (LogEntry) -> Unit, modifier: Modifier = Modifier) {
     if (entries.isEmpty()) {
         Box(modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-            Text("No empty locations logged yet", color = Muted)
+            Text(t("No empty locations logged yet"), color = Muted)
         }
         return
     }
@@ -791,7 +794,7 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
                         color = EtosBlue,
                     )
                 e.location.isBlank() ->
-                    Text("No location", style = MaterialTheme.typography.titleMedium, color = StopRed)
+                    Text(t("No location"), style = MaterialTheme.typography.titleMedium, color = StopRed)
                 else ->
                     Text("${e.location} ?", style = MaterialTheme.typography.titleMedium, color = StopRed)
             }
@@ -807,7 +810,7 @@ private fun LogRow(e: LogEntry, onEdit: (LogEntry) -> Unit) {
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             } else if (e.stoppedAt != null) {
-                Text("Tap to add a comment", style = MaterialTheme.typography.bodySmall, color = Muted.copy(alpha = 0.7f))
+                Text(t("Tap to add a comment"), style = MaterialTheme.typography.bodySmall, color = Muted.copy(alpha = 0.7f))
             }
         }
         Text(
@@ -824,7 +827,7 @@ internal fun ScreenHeader(title: String, onBack: () -> Unit) {
     PanelCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
             IndustrialButton(onClick = onBack, modifier = Modifier.width(92.dp).height(44.dp), rivets = false, depth = 4.dp) {
-                IndustrialLabel("‹ Back", fontSize = 14.sp)
+                IndustrialLabel(t("‹ Back"), fontSize = 14.sp)
             }
             Spacer(Modifier.width(12.dp))
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -845,11 +848,11 @@ internal fun DaysScreen(
     val days = logs.groupBy { dayKey(it.startedAt) }.entries.toList()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Daily logs", onBack)
+        ScreenHeader(t("Daily logs"), onBack)
         Spacer(Modifier.height(8.dp))
         if (days.isEmpty()) {
             PanelCard(Modifier.fillMaxWidth()) {
-                Text("Nothing logged yet", color = Muted, modifier = Modifier.padding(16.dp))
+                Text(t("Nothing logged yet"), color = Muted, modifier = Modifier.padding(16.dp))
             }
         }
         LazyColumn(
@@ -884,11 +887,11 @@ private fun DayScreen(
         Spacer(Modifier.height(logoSpace.dp))
         ScreenHeader(dayLabel(key), onBack)
         Spacer(Modifier.height(8.dp))
-        TotalCard(title = "Shift total", entries = entries, extra = norm)
+        TotalCard(title = t("Shift total"), entries = entries, extra = norm)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelButton("Norm calculator", onOpenNorm, Modifier.weight(1.3f))
-            PanelButton("Export day", onExport, Modifier.weight(1f))
+            PanelButton(t("Norm calculator"), onOpenNorm, Modifier.weight(1.3f))
+            PanelButton(t("Export day"), onExport, Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
         PanelCard(Modifier.fillMaxWidth().weight(1f)) {
@@ -914,7 +917,7 @@ private fun EditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit log") },
+        title = { Text(t("Edit log")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${formatTime(entry.startedAt)} → $end   (${formatDuration(entry.durationMs)})")
@@ -922,8 +925,8 @@ private fun EditDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(300) },
-                    label = { Text("Comment") },
-                    placeholder = { Text("e.g. reach truck busy, nobody answered the radio") },
+                    label = { Text(t("Comment")) },
+                    placeholder = { Text(t("e.g. reach truck busy, nobody answered the radio")) },
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
@@ -933,14 +936,14 @@ private fun EditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(parts.asString(), note.trim()) }) { Text("Save") }
+            TextButton(onClick = { onSave(parts.asString(), note.trim()) }) { Text(t("Save")) }
         },
         dismissButton = {
             Row {
                 TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
-                    Text(if (confirmDelete) "Tap again to delete" else "Delete", color = StopRed)
+                    Text(if (confirmDelete) t("Tap again to delete") else t("Delete"), color = StopRed)
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(t("Cancel")) }
             }
         },
     )
@@ -952,11 +955,11 @@ private fun ExportDialog(onPick: (ReportPeriod) -> Unit, onDismiss: () -> Unit) 
     val now = System.currentTimeMillis()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Export report") },
+        title = { Text(t("Export report")) },
         text = {
             Column {
                 Text(
-                    "Makes a PDF report plus spreadsheet files (all waits, per day) and opens the share menu.",
+                    t("Makes a PDF report plus spreadsheet files (all waits, per day) and opens the share menu."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                 )
@@ -978,7 +981,7 @@ private fun ExportDialog(onPick: (ReportPeriod) -> Unit, onDismiss: () -> Unit) 
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancel")) } },
     )
 }
 
@@ -1036,12 +1039,12 @@ internal fun HmField(label: String, initialMin: Int, stateKey: Any, onChange: (I
 @Composable
 private fun NormLineView(line: NormLine) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (line.live) "Pace so far " else "Norm ", fontSize = 13.sp, color = Muted)
+        Text(if (line.live) t("Pace so far ") else t("Norm "), fontSize = 13.sp, color = Muted)
         RatingText(formatPct(line.pct), line.pct, fontSize = 15.sp)
     }
     if (line.adjustedPct != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Excl. PR waits ", fontSize = 13.sp, color = Muted)
+            Text(t("Excl. PR waits "), fontSize = 13.sp, color = Muted)
             RatingText(formatPct(line.adjustedPct), line.adjustedPct, fontSize = 15.sp)
         }
     }
@@ -1085,31 +1088,31 @@ private fun ShiftBar(
             Column(Modifier.weight(1f).clickable(onClick = onOpenNorm)) {
                 when {
                     start == null -> {
-                        Text("Shift not started", fontWeight = FontWeight.Bold)
-                        Text("Press when you clock in", fontSize = 12.sp, color = Muted)
+                        Text(t("Shift not started"), fontWeight = FontWeight.Bold)
+                        Text(t("Press when you clock in"), fontSize = 12.sp, color = Muted)
                     }
                     end == null -> {
-                        Text("Shift since ${formatClock(start)}", fontWeight = FontWeight.Bold)
+                        Text(t("Shift since {0}", formatClock(start)), fontWeight = FontWeight.Bold)
                         val cur = positionAt(swaps, now)
                         val since = swaps.filter { it.at <= now }.maxByOrNull { it.at }?.at?.coerceAtLeast(start) ?: start
-                        Text("${formatHm(((now - start) / 60000L).toInt())} on the clock", fontSize = 12.sp, color = Muted)
+                        Text(t("{0} on the clock", formatHm(((now - start) / 60000L).toInt())), fontSize = 12.sp, color = Muted)
                         Text("${cur.label} since ${formatClock(since)}", fontSize = 12.sp, color = positionColor(cur), fontWeight = FontWeight.Bold)
                         val pace = livePace(norm, shift, swaps, now)
                         if (pace != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Pace ", fontSize = 12.sp, color = Muted)
+                                Text(t("Pace "), fontSize = 12.sp, color = Muted)
                                 RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 13.sp)
                             }
                             pace.neededPerHour?.let {
-                                Text("Need ${it.roundToInt()} ${pace.current.short.lowercase()} items/h", fontSize = 12.sp, color = Muted)
+                                Text(t("Need {0} {1} items/h", it.roundToInt(), pace.current.short.lowercase()), fontSize = 12.sp, color = Muted)
                             }
                         } else {
-                            Text("Enter items under Norm for live pace", fontSize = 11.sp, color = Muted)
+                            Text(t("Enter items under Norm for live pace"), fontSize = 11.sp, color = Muted)
                         }
                     }
                     else -> {
-                        Text("Shift ${formatClock(start)}–${formatClock(end)}", fontWeight = FontWeight.Bold)
-                        Text("Done · tap to correct times", fontSize = 12.sp, color = Muted)
+                        Text(t("Shift {0}–{1}", formatClock(start), formatClock(end)), fontWeight = FontWeight.Bold)
+                        Text(t("Done · tap to correct times"), fontSize = 12.sp, color = Muted)
                     }
                 }
             }
@@ -1120,12 +1123,12 @@ private fun ShiftBar(
                     base = EtosBlue,
                     contentColor = Color.White,
                     depth = 4.dp,
-                ) { IndustrialLabel("Start shift", fontSize = 13.sp) }
+                ) { IndustrialLabel(t("Start shift"), fontSize = 13.sp) }
                 end == null -> IndustrialButton(
                     onClick = { confirmEnd = true },
                     modifier = Modifier.width(128.dp).height(50.dp),
                     depth = 4.dp,
-                ) { IndustrialLabel("End shift", fontSize = 13.sp) }
+                ) { IndustrialLabel(t("End shift"), fontSize = 13.sp) }
                 else -> Text("✓", fontSize = 26.sp, color = OkGreen, modifier = Modifier.padding(end = 12.dp))
             }
         }
@@ -1145,13 +1148,13 @@ private fun ShiftBar(
         val n = System.currentTimeMillis()
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
-            title = { Text("End shift at ${formatClock(n)}?") },
-            text = { Text("Shift ${formatClock(start)}–${formatClock(n)}. You can correct the times later under Norm.") },
+            title = { Text(t("End shift at {0}?", formatClock(n))) },
+            text = { Text(t("Shift {0}–{1}. You can correct the times later under Norm.", formatClock(start), formatClock(n))) },
             confirmButton = {
-                TextButton(onClick = { confirmEnd = false; onShiftEnd() }) { Text("End shift") }
+                TextButton(onClick = { confirmEnd = false; onShiftEnd() }) { Text(t("End shift")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmEnd = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmEnd = false }) { Text(t("Cancel")) }
             },
         )
     }

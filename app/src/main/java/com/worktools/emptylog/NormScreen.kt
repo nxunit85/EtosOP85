@@ -148,7 +148,7 @@ internal fun NormScreen(
         onSave(draft.copy(itemsAt = if (itemsChanged) System.currentTimeMillis() else stats?.itemsAt))
         focusManager.clearFocus()
         keyboard?.hide()
-        Toast.makeText(context, "Saved: $caseCount case · $unitCount unit items", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, t("Saved: {0} case · {1} unit items", caseCount, unitCount), Toast.LENGTH_SHORT).show()
     }
 
     fun leave() {
@@ -159,13 +159,13 @@ internal fun NormScreen(
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Save changes?") },
-            text = { Text("You changed the items or shift times for this day but didn't save.") },
-            confirmButton = { TextButton(onClick = { confirmLeave = false; save(); onBack() }) { Text("Save") } },
+            title = { Text(t("Save changes?")) },
+            text = { Text(t("You changed the items or shift times for this day but didn't save.")) },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; save(); onBack() }) { Text(t("Save")) } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard", color = StopRed) }
-                    TextButton(onClick = { confirmLeave = false }) { Text("Cancel") }
+                    TextButton(onClick = { confirmLeave = false; onBack() }) { Text(t("Discard"), color = StopRed) }
+                    TextButton(onClick = { confirmLeave = false }) { Text(t("Cancel")) }
                 }
             },
         )
@@ -178,7 +178,7 @@ internal fun NormScreen(
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Norm · ${dayLabel(key)}", ::leave)
+        ScreenHeader(t("Norm · {0}", dayLabel(key)), ::leave)
         Spacer(Modifier.height(8.dp))
 
         // ------------------------------------------------ items + shift
@@ -186,33 +186,33 @@ internal fun NormScreen(
             Column(Modifier.padding(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("Case items", fontWeight = FontWeight.Medium, color = EtosBlue)
+                        Text(t("Case items"), fontWeight = FontWeight.Medium, color = EtosBlue)
                         NumField(caseItems, { caseItems = it.take(6) }, Modifier.fillMaxWidth(), big = true, onDone = ::save)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Unit items", fontWeight = FontWeight.Medium, color = RackOrange)
+                        Text(t("Unit items"), fontWeight = FontWeight.Medium, color = RackOrange)
                         NumField(unitItems, { unitItems = it.take(6) }, Modifier.fillMaxWidth(), big = true, onDone = ::save)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Shift", fontWeight = FontWeight.Medium)
+                Text(t("Shift"), fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TimeButton("Start", shiftStart, Modifier.weight(1f)) {
+                    TimeButton(t("Start"), shiftStart, Modifier.weight(1f)) {
                         pickTime(context, shiftStart, 6) { h, m ->
                             val start = timeOnDay(key, h, m)
                             shiftStart = start
                             shiftEnd?.let { e -> if (e <= start) shiftEnd = endAfter(start, e) }
                         }
                     }
-                    TimeButton("End", shiftEnd, Modifier.weight(1f)) {
+                    TimeButton(t("End"), shiftEnd, Modifier.weight(1f)) {
                         val start = shiftStart
-                        if (start == null) Toast.makeText(context, "Set the shift start first", Toast.LENGTH_SHORT).show()
+                        if (start == null) Toast.makeText(context, t("Set the shift start first"), Toast.LENGTH_SHORT).show()
                         else pickTime(context, shiftEnd, 15) { h, m -> shiftEnd = endAfter(start, timeOnDay(key, h, m)) }
                     }
                 }
                 if (shiftStart != null || shiftEnd != null) {
-                    TextButton(onClick = { shiftStart = null; shiftEnd = null }) { Text("Clear shift times", color = StopRed) }
+                    TextButton(onClick = { shiftStart = null; shiftEnd = null }) { Text(t("Clear shift times"), color = StopRed) }
                 }
                 Spacer(Modifier.height(8.dp))
                 IndustrialButton(
@@ -221,11 +221,11 @@ internal fun NormScreen(
                     base = if (dirty) OkGreen else Gunmetal,
                     contentColor = if (dirty) Color.White else HazardYellow,
                     depth = 6.dp,
-                ) { IndustrialLabel(if (dirty) "Save" else "Saved ✓", fontSize = 22.sp) }
+                ) { IndustrialLabel(if (dirty) t("Save") else t("Saved ✓"), fontSize = 22.sp) }
                 Text(
-                    if (dirty) "Not saved yet. Press SAVE (or ✓ on the keyboard)."
-                    else if (stats != null) "Saved: ${stats.items} case · ${stats.unitItems} unit" + (shiftText(stats)?.let { " · shift $it" } ?: "")
-                    else "Nothing saved for this day yet.",
+                    if (dirty) t("Not saved yet. Press SAVE (or ✓ on the keyboard).")
+                    else if (stats != null) t("Saved: {0} case · {1} unit", stats.items, stats.unitItems) + (shiftText(stats)?.let { t(" · shift {0}", it) } ?: "")
+                    else t("Nothing saved for this day yet."),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (dirty) RackOrange else Muted,
                     fontWeight = if (dirty) FontWeight.Bold else FontWeight.Normal,
@@ -238,18 +238,18 @@ internal fun NormScreen(
         // ------------------------------------------------ positions timeline
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Positions", fontWeight = FontWeight.Bold)
+                Text(t("Positions"), fontWeight = FontWeight.Bold)
                 val start = shiftStart
                 if (start == null) {
                     Text(
-                        "Set the shift start to track positions. Without it the day counts as ${formatHm(norm.netMin)} case picking.",
+                        t("Set the shift start to track positions. Without it the day counts as {0} case picking.", formatHm(norm.netMin)),
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
                 } else {
                     val end = shiftEnd ?: if (running) tick else start + norm.shiftMin * 60_000L
                     Text(
-                        "Tap a block to change it. Saved right away.",
+                        t("Tap a block to change it. Saved right away."),
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
@@ -284,12 +284,11 @@ internal fun NormScreen(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         rivets = false,
                         depth = 4.dp,
-                    ) { IndustrialLabel("+ Add a swap I forgot", fontSize = 13.sp) }
+                    ) { IndustrialLabel(t("+ Add a swap I forgot"), fontSize = 13.sp) }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Working time (breaks spread evenly): case ${hm(eval.caseWorkMin)} · unit ${hm(eval.unitWorkMin)} · " +
-                        "odd job ${hm(eval.oddWorkMin)} = ${hm(eval.totalWorkMin)}",
+                    t("Working time (breaks spread evenly): case {0} · unit {1} · odd job {2} = {3}", hm(eval.caseWorkMin), hm(eval.unitWorkMin), hm(eval.oddWorkMin), hm(eval.totalWorkMin)),
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink,
                 )
@@ -302,26 +301,25 @@ internal fun NormScreen(
             val pace = livePace(norm, draft, swaps, tick)
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("LIVE PACE", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
+                    Text(t("LIVE PACE"), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange)
                     if (pace == null) {
-                        Text("Enter your case and/or unit items so far and press SAVE.", color = Muted, textAlign = TextAlign.Center)
+                        Text(t("Enter your case and/or unit items so far and press SAVE."), color = Muted, textAlign = TextAlign.Center)
                     } else {
                         RatingText(formatPct(pace.pctSoFar), pace.pctSoFar, fontSize = 44.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
                         Text(
-                            "${formatAhead(pace.aheadMin)} norm time " + (if (pace.aheadMin >= 0) "ahead" else "behind") +
-                                " at ${formatClock(draft.itemsAt ?: tick)}",
+                            if (pace.aheadMin >= 0) t("{0} norm time ahead at {1}", formatAhead(pace.aheadMin), formatClock(draft.itemsAt ?: tick))
+                            else t("{0} norm time behind at {1}", formatAhead(pace.aheadMin), formatClock(draft.itemsAt ?: tick)),
                             fontWeight = FontWeight.Bold,
                             color = if (pace.aheadMin >= 0) OkGreen else StopRed,
                         )
                         Spacer(Modifier.height(4.dp))
                         val needed = pace.neededPerHour
                         when {
-                            !pace.current.hasNorm -> Text("Now on odd job: no norm, this time doesn't count.", color = Muted, textAlign = TextAlign.Center)
-                            needed == null -> Text("Planned shift end passed.", color = Muted)
-                            pace.itemsLeft == 0 -> Text("100% for the shift reached!", fontWeight = FontWeight.Bold, color = OkGreen)
+                            !pace.current.hasNorm -> Text(t("Now on odd job: no norm, this time doesn't count."), color = Muted, textAlign = TextAlign.Center)
+                            needed == null -> Text(t("Planned shift end passed."), color = Muted)
+                            pace.itemsLeft == 0 -> Text(t("100% for the shift reached!"), fontWeight = FontWeight.Bold, color = OkGreen)
                             else -> Text(
-                                "Need ${needed.roundToInt()} ${pace.current.short.lowercase()} items/h until ${formatClock(pace.plannedEnd)} " +
-                                    "for 100% (${pace.itemsLeft} left)",
+                                t("Need {0} {1} items/h until {2} for 100% ({3} left)", needed.roundToInt(), pace.current.short.lowercase(), formatClock(pace.plannedEnd), pace.itemsLeft),
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
                                 color = if (needed <= norm.rate(pace.current)) OkGreen else StopRed,
@@ -329,12 +327,12 @@ internal fun NormScreen(
                         }
                         pace.projectedPct?.let {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                                Text("At this pace: ", style = MaterialTheme.typography.bodyMedium)
+                                Text(t("At this pace: "), style = MaterialTheme.typography.bodyMedium)
                                 RatingText(formatPct(it), it, fontSize = 15.sp)
                             }
                         }
                         Text(
-                            "Assumes you stay on ${pace.current.label.lowercase()} until the planned end. Update your items now and then.",
+                            t("Assumes you stay on {0} until the planned end. Update your items now and then.", pace.current.label.lowercase()),
                             style = MaterialTheme.typography.bodySmall,
                             color = Muted,
                             textAlign = TextAlign.Center,
@@ -350,7 +348,7 @@ internal fun NormScreen(
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    if (running) "RATING SO FAR (COUNTS AFTER END SHIFT)" else "RATING",
+                    if (running) t("RATING SO FAR (COUNTS AFTER END SHIFT)") else t("RATING"),
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = RackOrange,
                     textAlign = TextAlign.Center,
                 )
@@ -361,16 +359,15 @@ internal fun NormScreen(
                     Text("—", fontSize = 52.sp, fontWeight = FontWeight.Black, color = Muted)
                 }
                 Text(
-                    "Norm time earned ${hm(eval.earnedMin)} in ${hm(eval.normWorkMin)} of case + unit work",
+                    t("Norm time earned {0} in {1} of case + unit work", hm(eval.earnedMin), hm(eval.normWorkMin)),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (eval.hasItems && eval.normWorkMin >= 1.0) {
                     val ahead = eval.aheadMin
                     Text(
-                        if (ahead >= 0) "${formatAhead(ahead)} ahead of 100%"
-                        else "${formatAhead(ahead)} behind = ${(-ahead / 60.0 * norm.perHour).roundToInt()} case " +
-                            "or ${(-ahead / 60.0 * norm.unitPerHour).roundToInt()} unit items",
+                        if (ahead >= 0) t("{0} ahead of 100%", formatAhead(ahead))
+                        else t("{0} behind = {1} case or {2} unit items", formatAhead(ahead), (-ahead / 60.0 * norm.perHour).roundToInt(), (-ahead / 60.0 * norm.unitPerHour).roundToInt()),
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         color = if (ahead >= 0) OkGreen else StopRed,
@@ -387,15 +384,15 @@ internal fun NormScreen(
         // ------------------------------------------------ PR waits
         PanelCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Empty locations", fontWeight = FontWeight.Bold)
+                Text(t("Empty locations"), fontWeight = FontWeight.Bold)
                 if (eval.lostMin < 0.05) {
-                    Text("No PR waiting time during case/unit work.", color = Muted)
+                    Text(t("No PR waiting time during case/unit work."), color = Muted)
                 } else {
-                    Text("Waiting for PR: ${formatDuration((eval.lostMin * 60000).toLong())}")
+                    Text(t("Waiting for PR: {0}", formatDuration((eval.lostMin * 60000).toLong())))
                     val adj = eval.adjustedPct
                     if (adj != null && eval.hasItems) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Rating excl. PR waits: ", fontWeight = FontWeight.Bold, color = EtosBlue)
+                            Text(t("Rating excl. PR waits: "), fontWeight = FontWeight.Bold, color = EtosBlue)
                             RatingText(formatPct(adj), adj, fontSize = 15.sp)
                         }
                     }
@@ -417,17 +414,17 @@ internal fun NormScreen(
         var at by remember(sg) { mutableLongStateOf(sg.start) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Change position") },
+            title = { Text(t("Change position")) },
             text = {
                 Column {
                     PositionPicker(pos, { pos = it })
                     Spacer(Modifier.height(10.dp))
                     if (!first && sg.swapId != null) {
                         TextButton(onClick = { pickTime(context, at, 10) { h, m -> at = timeOnDay(key, h, m) } }) {
-                            Text("From ${formatClock(at)} (tap to change)")
+                            Text(t("From {0} (tap to change)", formatClock(at)))
                         }
                     } else {
-                        Text("From the shift start (${formatClock(sg.start)})", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(t("From the shift start ({0})", formatClock(sg.start)), color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -438,15 +435,15 @@ internal fun NormScreen(
                     if (original != null) onUpdateSwap(original.copy(position = pos, at = if (first) original.at else at))
                     else onAddSwap(pos, shiftStart ?: sg.start) // old day without swaps
                     editing = null
-                }) { Text("Save") }
+                }) { Text(t("Save")) }
             },
             dismissButton = {
                 Row {
                     val original = swaps.firstOrNull { it.id == sg.swapId }
                     if (!first && original != null) {
-                        TextButton(onClick = { onDeleteSwap(original); editing = null }) { Text("Remove", color = StopRed) }
+                        TextButton(onClick = { onDeleteSwap(original); editing = null }) { Text(t("Remove"), color = StopRed) }
                     }
-                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                    TextButton(onClick = { editing = null }) { Text(t("Cancel")) }
                 }
             },
         )
@@ -458,15 +455,15 @@ internal fun NormScreen(
         var at by remember { mutableStateOf<Long?>(null) }
         AlertDialog(
             onDismissRequest = { addingSwap = false },
-            title = { Text("Add a swap") },
+            title = { Text(t("Add a swap")) },
             text = {
                 Column {
-                    Text("Swapped to:", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Text(t("Swapped to:"), style = MaterialTheme.typography.bodySmall, color = Muted)
                     Spacer(Modifier.height(4.dp))
                     PositionPicker(pos, { pos = it })
                     Spacer(Modifier.height(10.dp))
                     TextButton(onClick = { pickTime(context, at, 10) { h, m -> at = timeOnDay(key, h, m) } }) {
-                        Text(at?.let { "At ${formatClock(it)} (tap to change)" } ?: "Pick the time…")
+                        Text(at?.let { t("At {0} (tap to change)", formatClock(it)) } ?: t("Pick the time…"))
                     }
                 }
             },
@@ -479,11 +476,11 @@ internal fun NormScreen(
                         onAddSwap(pos, if (t < start) t + 24L * 3600_000L else t)
                         addingSwap = false
                     } else {
-                        Toast.makeText(context, "Pick the time first", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, t("Pick the time first"), Toast.LENGTH_SHORT).show()
                     }
-                }) { Text("Add") }
+                }) { Text(t("Add")) }
             },
-            dismissButton = { TextButton(onClick = { addingSwap = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { addingSwap = false }) { Text(t("Cancel")) } },
         )
     }
 }
@@ -498,7 +495,7 @@ private fun TimeButton(label: String, value: Long?, modifier: Modifier, onClick:
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, fontSize = 12.sp)
-            IndustrialLabel(value?.let { formatClock(it) } ?: "Set", fontSize = 20.sp,
+            IndustrialLabel(value?.let { formatClock(it) } ?: t("Set"), fontSize = 20.sp,
                 shadowColor = if (value != null) Color.Black else Color.White)
         }
     }
@@ -512,8 +509,8 @@ private fun PositionResultRow(p: Position, items: Int?, workMin: Double, pct: Do
         Column(Modifier.weight(1f)) {
             Text(p.label, fontWeight = FontWeight.Medium)
             Text(
-                (if (items != null) "$items items · " else "") + hm(workMin) +
-                    (if (rate != null) " · norm ${rate.roundToInt()}/h" else " · no norm"),
+                (if (items != null) t("{0} items · ", items) else "") + hm(workMin) +
+                    (if (rate != null) t(" · norm {0}/h", rate.roundToInt()) else t(" · no norm")),
                 fontSize = 12.sp,
                 color = Muted,
             )
@@ -531,10 +528,9 @@ private fun NormSettingsCard(norm: Norm, open: Boolean, onToggle: () -> Unit, on
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Norm settings", fontWeight = FontWeight.Bold)
+                    Text(t("Norm settings"), fontWeight = FontWeight.Bold)
                     Text(
-                        "Case ${norm.perHour.roundToInt()}/h · unit ${norm.unitPerHour.roundToInt()}/h · " +
-                            "${formatHm(norm.shiftMin)} shift, ${formatHm(norm.breakMin)} breaks",
+                        t("Case {0}/h · unit {1}/h · {2} shift, {3} breaks", norm.perHour.roundToInt(), norm.unitPerHour.roundToInt(), formatHm(norm.shiftMin), formatHm(norm.breakMin)),
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
@@ -551,21 +547,21 @@ private fun NormSettingsCard(norm: Norm, open: Boolean, onToggle: () -> Unit, on
                 val changed = draft != norm
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Case items per hour", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Text(t("Case items per hour"), Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     NumField(nCase, { nCase = it.take(4) }, Modifier.width(110.dp))
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Unit items per hour", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Text(t("Unit items per hour"), Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     NumField(nUnit, { nUnit = it.take(4) }, Modifier.width(110.dp))
                 }
                 Spacer(Modifier.height(6.dp))
-                HmField("Shift", norm.shiftMin, "normShift") { nShift = it }
+                HmField(t("Shift"), norm.shiftMin, "normShift") { nShift = it }
                 Spacer(Modifier.height(6.dp))
-                HmField("Breaks", norm.breakMin, "normBreak") { nBreak = it }
+                HmField(t("Breaks"), norm.breakMin, "normBreak") { nBreak = it }
                 Text(
-                    if (valid) "Odd job has no norm and isn't part of the rating."
-                    else "Both norms must be above 0 and the shift longer than the breaks",
+                    if (valid) t("Odd job has no norm and isn't part of the rating.")
+                    else t("Both norms must be above 0 and the shift longer than the breaks"),
                     color = if (valid) Muted else StopRed,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -575,13 +571,13 @@ private fun NormSettingsCard(norm: Norm, open: Boolean, onToggle: () -> Unit, on
                         if (valid) {
                             onSaveNorm(draft)
                             focusManager.clearFocus()
-                            Toast.makeText(context, "Norm saved", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, t("Norm saved"), Toast.LENGTH_SHORT).show()
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     base = if (changed && valid) OkGreen else Gunmetal,
                     contentColor = if (changed && valid) Color.White else HazardYellow,
-                ) { IndustrialLabel(if (changed) "Save norm" else "Norm saved ✓", fontSize = 18.sp) }
+                ) { IndustrialLabel(if (changed) t("Save norm") else t("Norm saved ✓"), fontSize = 18.sp) }
             }
         }
     }

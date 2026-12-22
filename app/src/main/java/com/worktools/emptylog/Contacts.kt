@@ -41,52 +41,51 @@ private data class Contact(
 
 private const val SPEAK_UP_PORTAL = "https://secure.ethicspoint.com/domain/media/en/gui/7392/index.html"
 
-private val CONTACTS = listOf(
+private val CONTACTS: List<Contact> get() = listOf(
     Contact(
-        title = "HR Service Desk – Ahold Delhaize",
-        about = "HR questions and employee data requests. Named as Etos's HR Service Desk in the Etos privacy statement.",
+        title = t("HR Service Desk – Ahold Delhaize"),
+        about = t("HR questions and employee data requests. Named as Etos's HR Service Desk in the Etos privacy statement."),
         details = listOf("Email: hr.helpdesk@aholddelhaize.com"),
-        actions = listOf(ContactAction("Email", ActionKind.EMAIL, "hr.helpdesk@aholddelhaize.com")),
+        actions = listOf(ContactAction(t("Email"), ActionKind.EMAIL, "hr.helpdesk@aholddelhaize.com")),
     ),
     Contact(
-        title = "Speak Up / Ethics Line",
-        about = "Official reporting channel for misconduct by management, intimidation or policy violations. " +
-            "Available 24/7, anonymous reporting possible. Covers Albert Heijn, Etos and Gall & Gall.",
+        title = t("Speak Up / Ethics Line"),
+        about = t("Official reporting channel for misconduct by management, intimidation or policy violations. Available 24/7, anonymous reporting possible. Covers Albert Heijn, Etos and Gall & Gall."),
         details = listOf(
-            "Phone: +31 20 323 2345",
-            "PIN: 9958 (enter when asked)",
+            t("Phone: +31 20 323 2345"),
+            t("PIN: 9958 (enter when asked)"),
             "Email: compliance@ah.nl",
         ),
         actions = listOf(
-            ContactAction("Call", ActionKind.CALL, "+31203232345"),
-            ContactAction("Email", ActionKind.EMAIL, "compliance@ah.nl"),
-            ContactAction("Online", ActionKind.WEB, SPEAK_UP_PORTAL),
+            ContactAction(t("Call"), ActionKind.CALL, "+31203232345"),
+            ContactAction(t("Email"), ActionKind.EMAIL, "compliance@ah.nl"),
+            ContactAction(t("Online"), ActionKind.WEB, SPEAK_UP_PORTAL),
         ),
         highlight = true,
     ),
     Contact(
-        title = "Global Ethics Department",
-        about = "Ethics and compliance concerns across the whole Ahold Delhaize group.",
+        title = t("Global Ethics Department"),
+        about = t("Ethics and compliance concerns across the whole Ahold Delhaize group."),
         details = listOf("Email: ethics@aholddelhaize.com"),
-        actions = listOf(ContactAction("Email", ActionKind.EMAIL, "ethics@aholddelhaize.com")),
+        actions = listOf(ContactAction(t("Email"), ActionKind.EMAIL, "ethics@aholddelhaize.com")),
     ),
     Contact(
-        title = "Data Protection Officer",
-        about = "Questions about your personal data.",
+        title = t("Data Protection Officer"),
+        about = t("Questions about your personal data."),
         details = listOf("Email: dpo@aholddelhaize.com"),
-        actions = listOf(ContactAction("Email", ActionKind.EMAIL, "dpo@aholddelhaize.com")),
+        actions = listOf(ContactAction(t("Email"), ActionKind.EMAIL, "dpo@aholddelhaize.com")),
     ),
     Contact(
-        title = "Etos customer service",
+        title = t("Etos customer service"),
         about = "",
-        details = listOf("Phone: 088 659 4245"),
-        actions = listOf(ContactAction("Call", ActionKind.CALL, "+31886594245")),
+        details = listOf(t("Phone: 088 659 4245")),
+        actions = listOf(ContactAction(t("Call"), ActionKind.CALL, "+31886594245")),
     ),
     Contact(
-        title = "Etos media relations",
+        title = t("Etos media relations"),
         about = "",
-        details = listOf("Phone: 088 659 20 20"),
-        actions = listOf(ContactAction("Call", ActionKind.CALL, "+31886592020")),
+        details = listOf(t("Phone: 088 659 20 20")),
+        actions = listOf(ContactAction(t("Call"), ActionKind.CALL, "+31886592020")),
     ),
 )
 
@@ -100,7 +99,7 @@ private fun runAction(context: Context, action: ContactAction) {
     try {
         context.startActivity(intent)
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(context, "No app found to open this", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, t("No app found to open this"), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -114,7 +113,7 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Contacts", onBack)
+        ScreenHeader(t("Contacts"), onBack)
         Spacer(Modifier.height(8.dp))
         CONTACTS.forEach { c ->
             PanelCard(Modifier.fillMaxWidth()) {
@@ -160,7 +159,7 @@ internal fun ContactsScreen(logoSpace: Float, onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         Text(
-            "Tapping a button only opens your phone, mail or browser app. Nothing is sent until you do it there.",
+            t("Tapping a button only opens your phone, mail or browser app. Nothing is sent until you do it there."),
             style = MaterialTheme.typography.bodySmall,
             color = Ink,
             modifier = Modifier.padding(4.dp),

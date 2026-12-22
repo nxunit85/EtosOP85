@@ -31,7 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
 
-enum class HotPeriod(val label: String, val days: Int?) { WEEK("7 days", 7), MONTH("30 days", 30), ALL("All time", null) }
+enum class HotPeriod(private val labelEn: String, val days: Int?) {
+    WEEK("7 days", 7), MONTH("30 days", 30), ALL("All time", null);
+
+    val label: String get() = t(labelEn)
+}
 
 data class HotBar(val label: String, val count: Int, val totalMs: Long)
 
@@ -65,7 +69,7 @@ fun computeHotspots(logs: List<LogEntry>, period: HotPeriod, now: Long): Hotspot
     return Hotspots(
         total = inRange.size,
         totalMs = inRange.sumOf { it.durationMs },
-        aisles = bars(located.groupBy { "Aisle " + it.location.substringBefore("-") }).take(10),
+        aisles = bars(located.groupBy { t("Aisle ") + it.location.substringBefore("-") }).take(10),
         locations = bars(located.groupBy { it.location }).take(10),
         levels = SLOTS.map { s -> levels[s].orEmpty().let { HotBar(s, it.size, it.sumOf { e -> e.durationMs }) } },
         hours = hours,
@@ -132,7 +136,7 @@ internal fun HotspotsScreen(logoSpace: Float, logs: List<LogEntry>, onBack: () -
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(logoSpace.dp))
-        ScreenHeader("Hotspots", onBack)
+        ScreenHeader(t("Hotspots"), onBack)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HotPeriod.values().forEach { p ->
@@ -153,23 +157,23 @@ internal fun HotspotsScreen(logoSpace: Float, logs: List<LogEntry>, onBack: () -
 
         if (data.total == 0) {
             PanelCard(Modifier.fillMaxWidth()) {
-                Text("No empty locations logged in this period.", color = Muted, modifier = Modifier.padding(16.dp))
+                Text(t("No empty locations logged in this period."), color = Muted, modifier = Modifier.padding(16.dp))
             }
         } else {
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${data.total} empty locations", fontWeight = FontWeight.Bold)
-                        Text("Bars show how often; time is the total PR wait", style = MaterialTheme.typography.bodySmall, color = Muted)
+                        Text(t("{0} empty locations", data.total), fontWeight = FontWeight.Bold)
+                        Text(t("Bars show how often; time is the total PR wait"), style = MaterialTheme.typography.bodySmall, color = Muted)
                     }
                     Text(formatDuration(data.totalMs), fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = RackOrange)
                 }
             }
             Spacer(Modifier.height(8.dp))
-            BarCard("By aisle", "Which aisles run empty most", data.aisles, RackOrange)
-            BarCard("Top locations", "Exact locations that keep running empty", data.locations, EtosBlue, labelWidth = 104)
-            BarCard("By level", "P = standalone · PA–PD = shelf levels", data.levels, Gunmetal, labelWidth = 48)
-            BarCard("By time of day", "When you find empty locations (start of the wait)", data.hours, StopRed, labelWidth = 60)
+            BarCard(t("By aisle"), t("Which aisles run empty most"), data.aisles, RackOrange)
+            BarCard(t("Top locations"), t("Exact locations that keep running empty"), data.locations, EtosBlue, labelWidth = 104)
+            BarCard(t("By level"), t("P = standalone · PA–PD = shelf levels"), data.levels, Gunmetal, labelWidth = 48)
+            BarCard(t("By time of day"), t("When you find empty locations (start of the wait)"), data.hours, StopRed, labelWidth = 60)
         }
         Spacer(Modifier.height(16.dp))
     }
