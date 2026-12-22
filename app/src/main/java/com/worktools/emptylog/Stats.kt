@@ -296,7 +296,7 @@ internal fun StatsScreen(logoSpace: Float, data: AllStats, onBack: () -> Unit) {
                 StatRow(t("  Odd job (no norm)"), formatHm(data.oddWorkMin))
                 StatRow(
                     t("Overtime"),
-                    if (data.totalOvertimeMin > 0) t("{0} on {1} day(s)", formatHm(data.totalOvertimeMin), data.overtimeDays) else "none",
+                    if (data.totalOvertimeMin > 0) t("{0} on {1} day(s)", formatHm(data.totalOvertimeMin), data.overtimeDays) else t("none"),
                 )
             }
         }

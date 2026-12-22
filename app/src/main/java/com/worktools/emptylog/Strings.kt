@@ -280,6 +280,8 @@ val PL_STRINGS: Map<String, String> = hashMapOf(
     "{0} case" to "{0} kart.",
     "{0} unit" to "{0} szt.",
     "odd {0}" to "inne {0}",
+    "Email: {0}" to "E-mail: {0}",
+    "none" to "brak",
 )
 
 val NL_STRINGS: Map<String, String> = hashMapOf(
@@ -436,7 +438,7 @@ val NL_STRINGS: Map<String, String> = hashMapOf(
     "Pick the time first" to "Kies eerst de tijd",
     "Add" to "Toevoegen",
     "Set" to "Instellen",
-    "{0} items · " to "{0} stuks · ",
+    "{0} items · " to "{0} items · ",
     " · norm {0}/h" to " · norm {0}/u",
     " · no norm" to " · geen norm",
     "Norm settings" to "Norminstellingen",
@@ -560,4 +562,6 @@ val NL_STRINGS: Map<String, String> = hashMapOf(
     "{0} case" to "{0} colli",
     "{0} unit" to "{0} stuks",
     "odd {0}" to "overig {0}",
+    "Email: {0}" to "E-mail: {0}",
+    "none" to "geen",
 )

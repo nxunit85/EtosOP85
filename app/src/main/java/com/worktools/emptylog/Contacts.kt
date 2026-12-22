@@ -45,7 +45,7 @@ private val CONTACTS: List<Contact> get() = listOf(
     Contact(
         title = t("HR Service Desk – Ahold Delhaize"),
         about = t("HR questions and employee data requests. Named as Etos's HR Service Desk in the Etos privacy statement."),
-        details = listOf("Email: hr.helpdesk@aholddelhaize.com"),
+        details = listOf(t("Email: {0}", "hr.helpdesk@aholddelhaize.com")),
         actions = listOf(ContactAction(t("Email"), ActionKind.EMAIL, "hr.helpdesk@aholddelhaize.com")),
     ),
     Contact(
@@ -54,7 +54,7 @@ private val CONTACTS: List<Contact> get() = listOf(
         details = listOf(
             t("Phone: +31 20 323 2345"),
             t("PIN: 9958 (enter when asked)"),
-            "Email: compliance@ah.nl",
+            t("Email: {0}", "compliance@ah.nl"),
         ),
         actions = listOf(
             ContactAction(t("Call"), ActionKind.CALL, "+31203232345"),
@@ -66,13 +66,13 @@ private val CONTACTS: List<Contact> get() = listOf(
     Contact(
         title = t("Global Ethics Department"),
         about = t("Ethics and compliance concerns across the whole Ahold Delhaize group."),
-        details = listOf("Email: ethics@aholddelhaize.com"),
+        details = listOf(t("Email: {0}", "ethics@aholddelhaize.com")),
         actions = listOf(ContactAction(t("Email"), ActionKind.EMAIL, "ethics@aholddelhaize.com")),
     ),
     Contact(
         title = t("Data Protection Officer"),
         about = t("Questions about your personal data."),
-        details = listOf("Email: dpo@aholddelhaize.com"),
+        details = listOf(t("Email: {0}", "dpo@aholddelhaize.com")),
         actions = listOf(ContactAction(t("Email"), ActionKind.EMAIL, "dpo@aholddelhaize.com")),
     ),
     Contact(
