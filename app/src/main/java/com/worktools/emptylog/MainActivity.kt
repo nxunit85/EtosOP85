@@ -535,7 +535,7 @@ private fun RunningPanel(
                 fontFamily = FontFamily.Monospace,
                 color = Ink,
             )
-            Text("since ${formatTime(entry.startedAt)}", fontSize = 13.sp, color = Muted)
+            Text(t("since {0}", formatTime(entry.startedAt)), fontSize = 13.sp, color = Muted)
             Spacer(Modifier.height(12.dp))
             LocationInput(
                 parts = parts,
@@ -1049,9 +1049,9 @@ private fun NormLineView(line: NormLine) {
         }
     }
     val parts = ArrayList<String>()
-    if (line.items > 0) parts.add("${line.items} case")
-    if (line.unitItems > 0) parts.add("${line.unitItems} unit")
-    if (line.oddMin >= 0.5) parts.add("odd ${formatHm(Math.round(line.oddMin).toInt())}")
+    if (line.items > 0) parts.add(t("{0} case", line.items))
+    if (line.unitItems > 0) parts.add(t("{0} unit", line.unitItems))
+    if (line.oddMin >= 0.5) parts.add(t("odd {0}", formatHm(Math.round(line.oddMin).toInt())))
     line.shiftText?.let { parts.add(it) }
     Text(parts.joinToString(" · "), fontSize = 12.sp, color = Muted)
 }
@@ -1096,7 +1096,7 @@ private fun ShiftBar(
                         val cur = positionAt(swaps, now)
                         val since = swaps.filter { it.at <= now }.maxByOrNull { it.at }?.at?.coerceAtLeast(start) ?: start
                         Text(t("{0} on the clock", formatHm(((now - start) / 60000L).toInt())), fontSize = 12.sp, color = Muted)
-                        Text("${cur.label} since ${formatClock(since)}", fontSize = 12.sp, color = positionColor(cur), fontWeight = FontWeight.Bold)
+                        Text(t("{0} since {1}", cur.label, formatClock(since)), fontSize = 12.sp, color = positionColor(cur), fontWeight = FontWeight.Bold)
                         val pace = livePace(norm, shift, swaps, now)
                         if (pace != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

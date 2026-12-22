@@ -4,6 +4,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -165,33 +172,75 @@ class ScreensTest {
     @After
     fun backToEnglish() = I18n.use(Lang.EN)
 
-    // ---- Polish and Dutch: same screens, to catch texts that don't fit.
-    private fun tall(h: Int) = paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(screenHeight = h))
-    private fun mainIdleTall(l: Lang) { I18n.use(l); main_idle_tall() }
-    private fun mainRunning(l: Lang) { I18n.use(l); main_running() }
-    private fun normLive(l: Lang) { I18n.use(l); norm_live() }
-    private fun statsIn(l: Lang) { I18n.use(l); stats() }
-    private fun qrIn(l: Lang) { I18n.use(l); qr() }
-    private fun contactsIn(l: Lang) { I18n.use(l); contacts() }
-    private fun hotspotsIn(l: Lang) { I18n.use(l); hotspots() }
-    private fun daysIn(l: Lang) { I18n.use(l); days() }
+    // ---- Polish and Dutch: same screens, rendered in phone-sized parts to catch texts that don't fit.
+    private fun parts(l: Lang, totalDp: Int, content: @Composable (Float) -> Unit) {
+        I18n.use(l)
+        val logo = 640f * LOGO_SPACE
+        var off = 0
+        while (off < totalDp) {
+            val y = off
+            paparazzi.snapshot(name = "part${off / 600}") {
+                CompositionLocalProvider(LocalInspectionMode provides true) {
+                    MaterialTheme(colorScheme = EtosColors) {
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                                    .offset(y = (-y).dp)
+                                    .requiredHeight(totalDp.dp),
+                            ) {
+                                Image(
+                                    painterResource(R.drawable.bg_main), contentDescription = null,
+                                    modifier = Modifier.fillMaxWidth().height(640.dp),
+                                    contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                                )
+                                content(logo)
+                            }
+                        }
+                    }
+                }
+            }
+            off += 600
+        }
+    }
 
-    @Test fun pl_main_idle() = mainIdleTall(Lang.PL)
-    @Test fun nl_main_idle() = mainIdleTall(Lang.NL)
-    @Test fun pl_main_running() = mainRunning(Lang.PL)
-    @Test fun nl_main_running() = mainRunning(Lang.NL)
-    @Test fun pl_norm_live() = normLive(Lang.PL)
-    @Test fun nl_norm_live() = normLive(Lang.NL)
-    @Test fun pl_stats() = statsIn(Lang.PL)
-    @Test fun nl_stats() = statsIn(Lang.NL)
-    @Test fun pl_qr() = qrIn(Lang.PL)
-    @Test fun nl_qr() = qrIn(Lang.NL)
-    @Test fun pl_contacts() = contactsIn(Lang.PL)
-    @Test fun nl_contacts() = contactsIn(Lang.NL)
-    @Test fun pl_hotspots() = hotspotsIn(Lang.PL)
-    @Test fun nl_hotspots() = hotspotsIn(Lang.NL)
-    @Test fun pl_days() = daysIn(Lang.PL)
-    @Test fun nl_days() = daysIn(Lang.NL)
+    @Composable
+    private fun mainIdle(ls: Float) = MainScreen(
+        logoSpace = ls, open = null, logs = logs,
+        todayNorm = normLine(norm, stats[dayKey(now)], swapsByDay[dayKey(now)].orEmpty(), logs.filter { dayKey(it.startedAt) == dayKey(now) }),
+        shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
+        shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
+        onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
+        onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
+    )
+
+    @Composable
+    private fun mainRunning(ls: Float) = MainScreen(
+        logoSpace = ls, open = LogEntry(99, now - 754_000L, null, "5-547-P4", ""), logs = logs,
+        todayNorm = normLine(norm, stats[dayKey(now)], swapsByDay[dayKey(now)].orEmpty(), logs.filter { dayKey(it.startedAt) == dayKey(now) }),
+        shift = stats[dayKey(now)], onShiftStart = {}, onShiftEnd = {}, norm = norm,
+        shiftSwaps = swapsByDay[dayKey(now)].orEmpty(),
+        onStart = {}, onLocationChange = {}, onStop = {}, onDiscard = {},
+        onOpenDays = {}, onOpenNorm = {}, onOpenContacts = {}, onOpenStats = {}, onEdit = {},
+    )
+
+    @Test fun pl_main_idle() = parts(Lang.PL, 1450) { mainIdle(it) }
+    @Test fun nl_main_idle() = parts(Lang.NL, 1450) { mainIdle(it) }
+    @Test fun pl_main_running() = parts(Lang.PL, 1000) { mainRunning(it) }
+    @Test fun nl_main_running() = parts(Lang.NL, 1000) { mainRunning(it) }
+    @Test fun pl_norm_live() = parts(Lang.PL, 2550) { normScreen(it, dayKey(now)) }
+    @Test fun nl_norm_live() = parts(Lang.NL, 2550) { normScreen(it, dayKey(now)) }
+    @Test fun pl_stats() = parts(Lang.PL, 1500) { StatsScreen(it, computeStats(norm, logs, stats, now, swapsByDay), {}) }
+    @Test fun nl_stats() = parts(Lang.NL, 1500) { StatsScreen(it, computeStats(norm, logs, stats, now, swapsByDay), {}) }
+    @Test fun pl_qr() = parts(Lang.PL, 1300) { QrScreen(it, listOf("5-547-P4", "7-334-PB", "5-226-P", "12-118-PD"), {}) }
+    @Test fun nl_qr() = parts(Lang.NL, 1300) { QrScreen(it, listOf("5-547-P4", "7-334-PB", "5-226-P", "12-118-PD"), {}) }
+    @Test fun pl_contacts() = parts(Lang.PL, 1250) { ContactsScreen(it, {}) }
+    @Test fun nl_contacts() = parts(Lang.NL, 1250) { ContactsScreen(it, {}) }
+    @Test fun pl_hotspots() = parts(Lang.PL, 1000) { HotspotsScreen(it, logs, {}) }
+    @Test fun nl_hotspots() = parts(Lang.NL, 1000) { HotspotsScreen(it, logs, {}) }
+    @Test fun pl_days() = parts(Lang.PL, 640) { DaysScreen(it, logs, { k -> normLine(norm, stats[k], swapsByDay[k].orEmpty(), logs.filter { d -> dayKey(d.startedAt) == k }) }, {}, {}) }
+    @Test fun nl_days() = parts(Lang.NL, 640) { DaysScreen(it, logs, { k -> normLine(norm, stats[k], swapsByDay[k].orEmpty(), logs.filter { d -> dayKey(d.startedAt) == k }) }, {}, {}) }
 
     @Suppress("unused")
     private val keep = Color.Unspecified

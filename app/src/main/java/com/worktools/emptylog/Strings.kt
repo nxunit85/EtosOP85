@@ -275,6 +275,11 @@ val PL_STRINGS: Map<String, String> = hashMapOf(
     "Average wait per PR" to "Średnie czekanie na PR",
     "Average lost per day" to "Średnia strata na dzień",
     "no location" to "brak lokalizacji",
+    "since {0}" to "od {0}",
+    "{0} since {1}" to "{0} od {1}",
+    "{0} case" to "{0} kart.",
+    "{0} unit" to "{0} szt.",
+    "odd {0}" to "inne {0}",
 )
 
 val NL_STRINGS: Map<String, String> = hashMapOf(
@@ -550,4 +555,9 @@ val NL_STRINGS: Map<String, String> = hashMapOf(
     "Average wait per PR" to "Gemiddelde wachttijd per PR",
     "Average lost per day" to "Gemiddeld verlies per dag",
     "no location" to "geen locatie",
+    "since {0}" to "sinds {0}",
+    "{0} since {1}" to "{0} sinds {1}",
+    "{0} case" to "{0} colli",
+    "{0} unit" to "{0} stuks",
+    "odd {0}" to "overig {0}",
 )

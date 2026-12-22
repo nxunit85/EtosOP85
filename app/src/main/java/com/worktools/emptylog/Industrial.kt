@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -138,16 +140,29 @@ internal fun RatingText(
 /** Stencil label for industrial buttons. */
 @Composable
 internal fun IndustrialLabel(text: String, fontSize: TextUnit = 16.sp, shadowColor: Color = Color.Black) {
-    Text(
-        text.uppercase(),
+    val label = text.uppercase()
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(
         fontFamily = Stencil,
         fontSize = fontSize,
         letterSpacing = 1.sp,
-        maxLines = 1,
-        softWrap = false,
-        textAlign = TextAlign.Center,
-        style = TextStyle(shadow = Shadow(shadowColor.copy(alpha = 0.45f), Offset(0f, 2f), 2f)),
+        shadow = Shadow(shadowColor.copy(alpha = 0.45f), Offset(0f, 2f), 2f),
     )
+    // Longer words (Polish, Dutch) shrink a little instead of being cut off.
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        var size = fontSize
+        if (constraints.hasBoundedWidth) {
+            val w = measurer.measure(label, style, maxLines = 1, softWrap = false).size.width
+            if (w > constraints.maxWidth) size = fontSize * (constraints.maxWidth.toFloat() / w).coerceAtLeast(0.55f)
+        }
+        Text(
+            label,
+            style = style.copy(fontSize = size),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /**
